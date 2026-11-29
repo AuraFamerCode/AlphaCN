@@ -1,0 +1,76 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const createLocalSkillDraft = require('../local-skill.js');
+const generateSkill = require('../api/generate-skill.js');
+
+function invokeHandler(method, body = {}, headers = {}) {
+  const req = { method, body, headers };
+  const res = {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; },
+  };
+  return Promise.resolve(generateSkill(req, res)).then(() => res);
+}
+
+test('local skill drafts have safe frontmatter and a usable workflow', () => {
+  const markdown = createLocalSkillDraft('Review accessibility in a React application.');
+  assert.match(markdown, /^---\nname: [a-z0-9-]+\ndescription: ".+"\n---/);
+  assert.match(markdown, /## When to use/);
+  assert.match(markdown, /## Workflow/);
+  assert.match(markdown, /## Guidelines/);
+  assert.match(markdown, /## Output format/);
+});
+
+test('local skill drafts normalize unusual prompts and reject invalid lengths', () => {
+  const markdown = createLocalSkillDraft('你好，please build a useful, reusable workflow for this task');
+  const name = markdown.match(/^name: (.+)$/m)[1];
+  assert.match(name, /^[a-z0-9][a-z0-9-]{0,48}$/);
+  assert.throws(() => createLocalSkillDraft('too short'), /20–3000/);
+  assert.throws(() => createLocalSkillDraft('x'.repeat(3001)), /20–3000/);
+});
+
+test('API rejects unsupported methods and validates prompts', async () => {
+  const get = await invokeHandler('GET');
+  assert.equal(get.statusCode, 405);
+  assert.equal(get.headers.Allow, 'POST');
+
+  const previousKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'test-only';
+  try {
+    const invalid = await invokeHandler('POST', { prompt: 'short' }, { 'x-real-ip': 'test-validation' });
+    assert.equal(invalid.statusCode, 400);
+  } finally {
+    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previousKey;
+  }
+});
+
+test('API returns a generated skill without making a live provider request', async (t) => {
+  const previousKey = process.env.OPENAI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.OPENAI_API_KEY = 'test-only';
+  global.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.equal(request.model, 'gpt-4o-mini');
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: '---\nname: test-skill\ndescription: Test skill.' } }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previousKey;
+  });
+
+  const response = await invokeHandler(
+    'POST',
+    { prompt: 'Review accessible forms in a React application.' },
+    { 'x-real-ip': 'test-success' },
+  );
+  assert.equal(response.statusCode, 200);
+  assert.match(response.body.markdown, /name: test-skill/);
+});
