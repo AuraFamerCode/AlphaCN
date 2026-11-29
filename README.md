@@ -1,42 +1,51 @@
 # AlphaCN
 
-AlphaCN is a standalone component-catalog prototype with an AI skill builder. It uses plain HTML, CSS, and browser JavaScript; the only server endpoint is the Vercel function in `api/`.
+AlphaCN is a local-first component catalog and skill studio built with React and Vite. The optional AI skill generator is a Vercel serverless endpoint in `api/`.
 
 ## Features
 
 - Browse, search, sort, and filter sample component previews.
-- Save component favorites, generated skills, and component submissions in this browser's local storage.
-- Create starter `SKILL.md` drafts locally, or optionally generate with AI; save or download either version.
-- Export locally saved component submissions as JSON.
+- Save component favorites, skills, and component ideas in this browser.
+- Create starter `SKILL.md` drafts locally, or optionally generate with AI; edit, save, and download either version.
+- Export submissions, or back up and restore favorites, skills, submissions, prompt text, and theme locally.
 - Switch between light and dark themes.
 
-The catalog entries, creator names, and counts are illustrative. They do not point to published component source, so the detail view identifies them as previews rather than showing a non-working install command. Saved items and submissions are not shared between browsers or devices.
+Catalog entries, creator names, and counts are illustrative. They do not point to published component source. Saved items and submissions are not shared between browsers or devices.
 
 ## Run locally
 
-The core app is local-first and needs no account, database, package install, or API key. Serve the project folder with any static web server (for example, `python3 -m http.server 8000`) and open the local URL it prints. The browser runs `local-skill.js` to create starter `SKILL.md` drafts; saved skills, favorites, submissions, prompt text, and theme are browser-local.
-
-AI generation is optional. To enable it, install and authenticate the Vercel CLI, link this folder with `vercel link`, set `OPENAI_API_KEY` in a local `.env.local` file, and run `vercel dev`. The AI button sends the prompt to the server endpoint; if that endpoint or key is unavailable, the app creates a local starter draft instead. Never commit `.env.local` or put the key in browser code.
-
-## Tests
-
-Run the built-in Node.js tests from the project root:
+Install the pinned dependencies and start the Vite development server:
 
 ```sh
-node --test tests/project.test.js
+npm install
+npm run dev
 ```
 
-The suite covers the local draft generator and the API handler using a mocked provider response; it does not make live API calls.
+The core app needs no account, database, or API key. Browser-local data stays in this browser; use Skill Studio’s backup controls to export a JSON copy or merge it into another browser. Keep exported backups somewhere safe.
+
+AI generation is optional. To enable the Vercel function locally, install and authenticate the Vercel CLI, link this folder with `vercel link`, set `OPENAI_API_KEY` in a local `.env.local` file, and run `vercel dev`. The AI button falls back to a local starter draft if the endpoint or key is unavailable. Never commit `.env.local` or put the key in browser code.
+
+## Build and test
+
+```sh
+npm run build
+npm test
+```
+
+The built-in Node.js tests cover the local draft generator, backup merging and storage serialization, and the API handler using a mocked provider response. They do not make live API calls.
 
 ## Deploy
 
-Deploy this folder with the Vercel CLI (`vercel --prod`) or connect its repository in the Vercel dashboard. No frontend build step or package installation is required. Add `OPENAI_API_KEY` to the Vercel project's server-side environment variables and redeploy to enable skill generation.
+Deploy this Vite project with the Vercel CLI (`vercel --prod`) or connect its repository in the Vercel dashboard. Vercel builds the frontend into `dist/`. Add `OPENAI_API_KEY` to the project’s server-side environment variables and redeploy to enable AI generation.
 
 The generator uses OpenAI's Chat Completions API and keeps the key on the server. Generation prompts are sent to OpenAI, so do not include secrets or private project data. The current request limit is in-memory and best-effort per running function instance; it is not a shared, durable rate limiter.
 
 ## Project layout
 
-- `index.html` — catalog, skill studio, and browser-only interactions.
+- `src/App.jsx` — React application and local-first interactions.
+- `src/catalog.js` — illustrative component catalog data.
+- `src/Preview.jsx` — reusable component preview miniatures and icons.
+- `src/local-data.mjs` — validated backup merge and persistence helpers.
 - `local-skill.js` — dependency-free local starter-draft generator.
 - `api/generate-skill.js` — optional server-side AI generation endpoint.
-- `tests/project.test.js` — Node.js tests for the local generator and API handler.
+- `tests/project.test.js` — Node.js tests for local generation, backup behavior, and the API handler.

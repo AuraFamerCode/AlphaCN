@@ -74,3 +74,43 @@ test('API returns a generated skill without making a live provider request', asy
   assert.equal(response.statusCode, 200);
   assert.match(response.body.markdown, /name: test-skill/);
 });
+
+
+
+test('backup merge keeps existing data and persists prompt and theme as raw strings', async () => {
+  const { mergeBackupData, persistBackupData } = await import('../src/local-data.mjs');
+  const available = new Set(['bento-dashboard', 'command-menu']);
+  const backup = {
+    format: 'alphacn-local-backup',
+    version: 1,
+    data: {
+      savedComponents: ['command-menu', 'unknown-component'],
+      skills: [{ id: 'new-skill', name: 'New skill', markdown: '# New', savedAt: '2026-01-01T00:00:00.000Z' }],
+      submissions: [{ name: 'Example', url: 'https://example.com/repo', createdAt: '2026-01-01T00:00:00.000Z' }],
+      prompt: '',
+      theme: 'dark',
+    },
+  };
+  const current = {
+    savedComponents: ['bento-dashboard'],
+    skills: [],
+    submissions: [],
+    prompt: 'Current prompt',
+    theme: 'light',
+  };
+  const next = mergeBackupData(backup, current, available);
+  const values = new Map();
+  const storage = {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); },
+    removeItem(key) { values.delete(key); },
+  };
+
+  persistBackupData(storage, next);
+
+  assert.deepEqual(JSON.parse(storage.getItem('savedComponents')), ['bento-dashboard', 'command-menu']);
+  assert.equal(storage.getItem('alphacnSkillPrompt'), '');
+  assert.equal(storage.getItem('marketTheme'), 'dark');
+  assert.deepEqual(JSON.parse(storage.getItem('alphacnSkills')).map((skill) => skill.id), ['new-skill']);
+  assert.deepEqual(JSON.parse(storage.getItem('alphacnSubmissions')).map((item) => item.name), ['Example']);
+});
