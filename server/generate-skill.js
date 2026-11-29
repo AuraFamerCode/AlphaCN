@@ -27,7 +27,7 @@ async function handler(req, res) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return json(res, 503, {
-      error: 'AI generation is not configured yet. Add OPENAI_API_KEY to this Vercel project and redeploy.',
+      error: 'AI generation is not configured yet. Add OPENAI_API_KEY to the server environment and restart the app.',
       code: 'AI_NOT_CONFIGURED',
     });
   }
@@ -86,7 +86,7 @@ async function handler(req, res) {
       return json(res, 429, { error: 'The AI provider is busy or its usage limit was reached. Try again shortly.' });
     }
     if (upstream.status === 401 || upstream.status === 403) {
-      return json(res, 502, { error: 'The server AI credential was rejected. Check OPENAI_API_KEY in Vercel.' });
+      return json(res, 502, { error: 'The server AI credential was rejected. Check OPENAI_API_KEY.' });
     }
     return json(res, 502, { error: 'The AI provider could not complete this request. Please retry.' });
   }

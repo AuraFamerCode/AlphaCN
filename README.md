@@ -1,162 +1,144 @@
 # AlphaCN
 
-AlphaCN is a local-first component catalog and agent-skill workspace. Browse illustrative UI patterns, keep favorites in your browser, and turn a repeatable task into a portable `SKILL.md` file. The frontend is built with React and Vite; the optional AI generator runs through a Vercel serverless function.
+AlphaCN is a component-pattern catalog and workspace for reusable coding-agent skills. The React and Vite frontend is served by an Express application. Supabase provides account authentication, hosted Postgres storage with row-level security, and Realtime updates for analysis jobs.
 
-The project is a self-contained prototype, not a public component marketplace. Its catalog entries, creator names, preview artwork, and engagement numbers are examples. Component source code and installation links are not provided.
+The catalog is a seeded collection of illustrative previews, not a public marketplace. Component source code, installation links, creator names, and engagement numbers are examples.
 
-## Highlights
+## Features
 
-- **Explore the catalog:** search by component name, description, category, or creator; browse categories; and filter by latest, popular, or recommended.
-- **Save patterns:** favorite sample components and revisit them with the Saved filter.
-- **Create agent skills:** generate a structured starter `SKILL.md` locally without an account or network request, then edit, save, or download it.
-- **Optional AI drafting:** use the server-side generator to draft a skill from a task description. If the endpoint is unavailable, the app offers a local starter draft instead.
-- **Keep a local idea queue:** record a component name and repository URL for your own review. This does not publish or submit the idea.
-- **Back up browser data:** export and import favorites, saved skills, queued ideas, the current prompt, and the theme.
-- **Choose a theme:** switch between light and dark mode; the preference is stored in this browser.
+- Browse, search, filter, and sort a shared component catalog.
+- Create an account with Supabase Auth; recover a forgotten password by email.
+- Sync favorites, saved skills, and component ideas to a private per-user workspace.
+- Create a local `SKILL.md` draft without sending a network request; edit, save, or download it.
+- Optionally generate a skill with the server-side OpenAI integration.
+- Receive live updates for skill-generation analysis jobs over an authenticated WebSocket.
+- Export and import JSON backups. Imports merge records rather than replacing the workspace.
+- Use the app in browser-only mode when Supabase is not configured.
+- Switch between light and dark themes. Theme and the current Skill Studio prompt remain local to the browser.
 
 ## Requirements
 
-- Node.js **20.19 or newer**, or **22.12 or newer**.
-- npm (included with Node.js).
-
-These minimum Node versions are required by the pinned Vite toolchain.
+- Node.js **22.12+** (required by the pinned Vite and Supabase packages).
+- npm.
+- A Supabase project for accounts and shared data. Without it, the public sample UI and browser-only features remain available.
 
 ## Run locally
-
-From the repository root:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. The frontend works without an account, database, or API key. `npm run dev` starts Vite only; it does not start the optional Vercel API function. Local skill drafting, editing, saving, and downloading are available without that function.
-
-To create a production build and serve it locally:
+The Express development server starts Vite middleware and listens on `http://localhost:5178` by default. To change the port, pass `--port` or set `PORT`:
 
 ```sh
-npm run build
-npm run preview
+npm run dev -- --port 3000
 ```
 
-Vite writes the static frontend to `dist/`.
+Create a root `.env.local` file for server settings. It is ignored by Git:
 
-## Using the app
+```dotenv
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
+# Optional, required only for AI skill generation:
+OPENAI_API_KEY=your-openai-api-key
+```
 
-### Catalog
+The server reads `.env.local` in development and reads environment variables directly in production. Never use a Supabase service-role key in this app. The server forwards each signed-in user's access token to Supabase, where row-level security enforces ownership.
 
-Use the category list, search field, and catalog tabs to narrow the sample listings. The search field also supports `/` as a keyboard shortcut when focus is outside another text field. Select a preview to see its details, or use its save control to add or remove it from the Saved category. The catalog is illustrative: its counts and profiles are sample data, not live usage statistics.
+### Set up Supabase
+
+1. Create a project at [Supabase](https://index.trygravity.com/go/b5ebd87f-b269-4eb0-8739-58de4a913661).
+2. In the Supabase SQL Editor, run [`supabase/migrations/001_initial_schema.sql`](supabase/migrations/001_initial_schema.sql). It creates the public catalog, user-owned tables, constraints, indexes, RLS policies, grants, Realtime publication entries, and the initial catalog rows.
+3. Copy the project's **Project URL** and **anon/publishable key** into `.env.local` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+4. In Supabase Auth settings, enable email/password sign-in and set the Site URL and allowed redirect URLs to include the local app origin (`http://localhost:5178`) and each deployed app origin. Email confirmation and password recovery return to the app origin.
+5. Restart `npm run dev`. The app's account button should now offer sign-up and sign-in.
+
+If the server has valid Supabase settings but the migration has not been applied, shared catalog and account-data requests will report a database setup error.
+
+## Using the workspace
+
+### Accounts and shared data
+
+Sign up or sign in from the header. Favorites, saved skills, and ideas are private to the signed-in user and sync across devices. Signing out returns to browser-only storage. The Skill Studio prompt and theme preference are still browser-local.
+
+Existing browser-only data is not silently moved to an account. Before signing in for the first time on a browser with work to keep, export a backup. After signing in, import that backup to merge its favorites, skills, and ideas into the account. Backups are regular, unencrypted JSON files; store them privately.
+
+### Catalog and ideas
+
+Catalog data comes from `catalog_components` when Supabase is configured and available; otherwise AlphaCN shows the bundled sample catalog. Catalog content and statistics are illustrative. Use **Add a component** to save a private idea with its name and repository URL. Ideas are not published or submitted to a third party.
 
 ### Skill Studio
 
-Enter a task description of 20–3,000 characters and select **Create local draft** to create a starter skill without sending the prompt anywhere. Review and edit the Markdown before saving it in this browser or downloading it as `SKILL.md`. Saved skills can be reopened or deleted from the local list.
+Choose **Create local draft** to turn a task description (20–3,000 characters) into a structured starter without sending the prompt anywhere. Edit the Markdown, then save it locally or to the signed-in account, or download it as `SKILL.md`.
 
-**Generate with AI** uses the optional endpoint described below. The prompt is sent to the configured server, which forwards it to OpenAI. Do not include credentials, private source code, or other sensitive information in a prompt.
-
-### Component idea queue
-
-The add-component form checks that the name has at least two non-space characters and that the repository address uses HTTP or HTTPS. Valid entries are saved only in this browser. They are not sent to AlphaCN, published, or shared. You can export the queue as JSON from the form.
+**Generate with AI** requires a signed-in account and `OPENAI_API_KEY` on the server. The prompt is sent to the server, then to OpenAI's Chat Completions API using `gpt-4o-mini`. Do not include credentials, private source code, or sensitive information. If AI generation is unavailable, AlphaCN offers a local starter draft instead. The server applies a best-effort in-memory limit of five requests per minute per client IP; this is not a globally shared rate limiter.
 
 ### Backup and restore
 
-Use **Export backup** to download a JSON backup and **Import backup** to merge a backup into the current browser. Imports preserve existing records, add valid imported records, ignore component IDs that are not in the current catalog, and validate skill and idea records. Import accepts AlphaCN backup format version 1 and files up to 1 MB.
+Export creates an AlphaCN JSON backup containing favorites, skills, ideas, the current prompt, and theme. Import validates version 1 backups and merges them with the current data, keeping current records when IDs or idea names/URLs match. A backup is limited to 1 MB. The local prompt and theme remain local even when the rest of the imported data is synced to an account.
 
-A backup is an ordinary, unencrypted JSON file. Store it somewhere private if it contains skill text or other information you do not want to share.
+## Backend API
 
-## Local data and privacy
+The Express server exposes:
 
-AlphaCN has no account system or shared database. Favorites, skills, idea-queue entries, the Skill Studio prompt, and the theme are stored in this browser's `localStorage`. Browser storage is specific to the browser profile and site origin; it does not automatically sync to another browser, device, or deployment. Clearing site data can remove it, so export a backup before clearing storage or moving your work.
-
-| Data | Browser storage key |
+| Route | Purpose |
 | --- | --- |
-| Saved component IDs | `savedComponents` |
-| Saved skills | `alphacnSkills` |
-| Local component idea queue | `alphacnSubmissions` |
-| Skill Studio prompt | `alphacnSkillPrompt` |
-| Theme preference | `marketTheme` |
+| `GET /api/health` | Health and database-configuration status |
+| `GET /api/config` | Public Supabase URL/key config for initializing browser Auth |
+| `GET /api/catalog` | Public seeded catalog |
+| `/api/favorites` | Authenticated list, add, and remove favorites |
+| `/api/skills` | Authenticated list, save/update, and delete saved skills |
+| `/api/ideas` | Authenticated list, create, and delete component ideas |
+| `GET /api/analysis` | Authenticated recent analysis-job history |
+| `POST /api/generate-skill` | Authenticated AI skill generation and job status updates |
+| `ws(s)://<app-origin>/ws` | Authenticated Supabase Realtime analysis-job updates |
 
-The AI option is different from local drafting: it sends the prompt to the configured serverless function and then to OpenAI for generation. The API credential stays on the server and must never be added to frontend code or committed to the repository.
+The API validates inputs and uses the user's Supabase access token for database access. RLS policies scope all user records to `auth.uid()`. No service-role key is used or required.
 
-## Optional AI generation
-
-The AI feature requires a Vercel-compatible serverless environment and an OpenAI API key. It is optional; the rest of the app does not depend on it.
-
-### Run the API locally
-
-1. Install and authenticate the Vercel CLI if it is not already available.
-2. Link the repository to a Vercel project:
-
-   ```sh
-   vercel login
-   vercel link
-   ```
-
-3. Create a local `.env.local` file in the repository root with your key:
-
-   ```dotenv
-   OPENAI_API_KEY=your_key_here
-   ```
-
-4. Start the Vercel development environment:
-
-   ```sh
-   vercel dev
-   ```
-
-The `.env.local` file is ignored by Git. Keep the real key private and never place it in a `VITE_*` variable, which would expose it to browser code. Without the Vercel function, the normal Vite server still works, and AI generation falls back to the local draft generator.
-
-### API behavior
-
-The function is available at `POST /api/generate-skill`. It validates prompts (20–3,000 characters), rejects other HTTP methods, and uses `OPENAI_API_KEY` on the server to call OpenAI's Chat Completions API with `gpt-4o-mini`. A best-effort in-memory limit allows up to five requests per minute per client IP per running function instance. This is not a durable or globally shared rate limiter; it should not be treated as a security boundary.
-
-The function does not make provider requests in the automated tests. Provider failures are returned as errors, and the frontend falls back to a local starter draft when an AI request cannot complete.
-
-## Build, test, and quality checks
+## Build and test
 
 ```sh
 npm test
 npm run build
 ```
 
-`npm test` uses Node's built-in test runner. The tests cover local skill-draft formatting and prompt limits, API method and input validation, a mocked successful provider response, and backup merge and storage serialization. They do not call OpenAI or require a live API key.
+Tests use Node's built-in test runner. They cover local skill drafting, AI-handler request behavior with a mocked provider, backup validation/merge, backend input validation, and setup/health behavior without Supabase. They do not require live Supabase or OpenAI credentials.
 
-## Deploy to Vercel
+`npm run preview` builds the frontend and serves it through the production Express server. To run the production server separately after building, use `npm start`.
 
-The repository includes a static Vite frontend and the optional function in `api/`. Import the repository into Vercel or deploy it with the Vercel CLI:
+## Deploy
 
-```sh
-vercel --prod
-```
+Deploy AlphaCN as a Node server/container that runs the included `Dockerfile`. The container builds the Vite assets and starts Express on `0.0.0.0:$PORT` (default port `8080`). Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` as server environment variables. Add `OPENAI_API_KEY` only if AI generation is required. Do not expose these values through `VITE_*` variables or commit them.
 
-Vercel builds the frontend with `npm run build` and serves the output from `dist/`; the `api/generate-skill.js` function handles AI requests. To enable AI generation in a deployment, add `OPENAI_API_KEY` as a server-side environment variable in the Vercel project settings, then redeploy. Do not expose it as a client-side variable.
-
-If deploying the frontend to a different static host, the pages and local features can still work, but that host must also provide a compatible server-side endpoint for `/api/generate-skill` to enable AI generation.
+The application requires a server runtime; it is not a static-only deployment. The old Vercel serverless generator has been moved into the Express server so the AI endpoint cannot bypass the account-authentication middleware.
 
 ## Project structure
 
 ```text
 .
-├── api/
-│   └── generate-skill.js   Optional Vercel AI-generation function
+├── server.js                          Express API, WebSocket, and Vite/production hosting
+├── server/generate-skill.js           Server-side OpenAI skill generator
 ├── src/
-│   ├── App.jsx             React application and interactions
-│   ├── catalog.js          Illustrative catalog entries and filters
-│   ├── Preview.jsx         Icons and component-preview miniatures
-│   ├── local-data.mjs      Backup validation, merge, and persistence
-│   ├── main.jsx            React entry point and theme initialization
-│   └── styles.css          Base and preview styles
-├── tests/
-│   └── project.test.js     Node.js tests for local and API behavior
-├── index.html              Vite HTML entry point
-├── local-skill.js          Dependency-free local skill-draft generator
-├── professional.css        Responsive visual refinements
-├── package.json            Scripts and pinned dependencies
-└── vite.config.mjs         Vite configuration
+│   ├── App.jsx                        React application, account flows, and workspace UI
+│   ├── backend.js                     Supabase Auth, API requests, and WebSocket client
+│   ├── catalog.js                     Bundled illustrative catalog fallback
+│   ├── local-data.mjs                 Backup validation and merge behavior
+│   ├── Preview.jsx                    Icons and component-preview miniatures
+│   ├── main.jsx                       React entry point and theme initialization
+│   └── styles.css                     Base UI and preview styles
+├── supabase/migrations/               Database schema, RLS, seed data, and Realtime setup
+├── tests/project.test.js              Node.js tests
+├── Dockerfile                         Production container build
+├── package.json                       Scripts and pinned dependencies
+└── vite.config.mjs                    Vite configuration
 ```
 
 ## Troubleshooting
 
-- **`npm ci` or Vite reports an unsupported Node version:** use Node.js 20.19+ or 22.12+.
-- **The page works but AI generation is unavailable:** `npm run dev` does not start the Vercel function. Run `vercel dev` with the project linked and `OPENAI_API_KEY` configured, or use local drafting.
-- **A saved item is missing in another browser:** browser storage is not synced. Export a backup from the original browser and import it in the destination browser.
-- **A local save fails:** check whether the browser allows site storage and whether storage is full; export any data that is still accessible before clearing it.
+- **The account button says account services are not configured:** set `SUPABASE_URL` and `SUPABASE_ANON_KEY` on the server and restart it.
+- **The shared catalog or workspace reports a database setup error:** apply the SQL migration to the same Supabase project configured in the server environment.
+- **Sign-up or password recovery does not return to the app:** check the Supabase Auth Site URL and allowed redirect URLs for the exact local or deployed origin.
+- **AI generation is unavailable:** confirm that `OPENAI_API_KEY` is set on the server and that the account is signed in. Local skill drafts remain available without it.
+- **Browser-only work is missing after sign-in:** sign out, export a backup from the browser-only workspace, sign in again, and import the backup.
+- **A save fails in browser-only mode:** check browser storage permissions and available space; export a backup before clearing site data.

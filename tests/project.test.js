@@ -1,9 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
 const { test } = require('node:test');
 const createLocalSkillDraft = require('../local-skill.js');
-const generateSkill = require('../api/generate-skill.js');
+const generateSkill = require('../server/generate-skill.js');
+const { createApp, validateIdeaInput, validateSkillInput, validRecordId } = require('../server.js');
 
 function invokeHandler(method, body = {}, headers = {}) {
   const req = { method, body, headers };
@@ -113,4 +115,67 @@ test('backup merge keeps existing data and persists prompt and theme as raw stri
   assert.equal(storage.getItem('marketTheme'), 'dark');
   assert.deepEqual(JSON.parse(storage.getItem('alphacnSkills')).map((skill) => skill.id), ['new-skill']);
   assert.deepEqual(JSON.parse(storage.getItem('alphacnSubmissions')).map((item) => item.name), ['Example']);
+});
+
+
+
+test('backend validators enforce account record shapes', () => {
+  assert.equal(validateSkillInput({ id: 'accessibility-review', name: 'Accessibility review', markdown: '# Review' }).value.id, 'accessibility-review');
+  assert.equal(validateSkillInput({ id: '../invalid', name: 'Skill', markdown: '# Review' }).error, 'Use a valid skill ID.');
+  assert.deepEqual(validateIdeaInput({ name: 'Command menu', url: 'https://github.com/example/menu' }).value, {
+    name: 'Command menu',
+    url: 'https://github.com/example/menu',
+  });
+  assert.ok(validateIdeaInput({ name: 'x', url: 'javascript:alert(1)' }).error);
+  assert.equal(validRecordId('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(validRecordId('not-a-uuid'), false);
+});
+
+test('backend exposes setup status and rejects shared-data access until configured', async (t) => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_ANON_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_ANON_KEY;
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = previousKey;
+  });
+
+  const server = createServer(createApp());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const config = await fetch(`${baseUrl}/api/config`);
+  assert.deepEqual(await config.json(), { configured: false });
+  const health = await fetch(`${baseUrl}/api/health`);
+  assert.deepEqual(await health.json(), { ok: true, databaseConfigured: false });
+  const catalog = await fetch(`${baseUrl}/api/catalog`);
+  assert.equal(catalog.status, 503);
+  const favorites = await fetch(`${baseUrl}/api/favorites`);
+  assert.equal(favorites.status, 503);
+});
+
+
+
+test('configured account routes require a bearer token before reaching Supabase', async (t) => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_ANON_KEY;
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = previousKey;
+  });
+
+  const server = createServer(createApp());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/favorites`);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: 'Sign in to continue.' });
 });

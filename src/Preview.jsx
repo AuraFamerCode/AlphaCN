@@ -24,6 +24,7 @@ const ICON_CONTENT = {
   window: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 9h8m-8 4h8m-8 4h5" /></>,
   palette: <><circle cx="13.5" cy="6.5" r="2.5" /><circle cx="19" cy="12" r="2" /><circle cx="6" cy="12" r="2" /><circle cx="10" cy="18" r="2" /><path d="M12 22a10 10 0 1 1 10-10c0 1.1-.9 2-2 2h-2.2a2 2 0 0 0-1.6 3.2c.4.5.5 1.2.2 1.8A5 5 0 0 1 12 22Z" /></>,
   close: <path d="m18 6-12 12M6 6l12 12" />,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
 };
 
 export function Icon({ name, className = 'icon' }) {
