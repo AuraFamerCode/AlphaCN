@@ -44,7 +44,15 @@ SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
 OPENAI_API_KEY=your-openai-api-key
 ```
 
-The server reads `.env.local` in development and reads environment variables directly in production. Never use a Supabase service-role key in this app. The server forwards each signed-in user's access token to Supabase, where row-level security enforces ownership.
+The server reads `.env.local` in development and reads environment variables directly in production. These are the supported server environment variables:
+
+| Variable | Required | Where to get it |
+| --- | --- | --- |
+| `SUPABASE_URL` | Yes, for accounts and shared catalog data | Supabase **Project Settings → API → Project URL** |
+| `SUPABASE_ANON_KEY` | Yes, for accounts and shared catalog data | Supabase **Project Settings → API Keys → anon/publishable key** |
+| `OPENAI_API_KEY` | Optional; enables AI skill generation | [OpenAI API keys](https://platform.openai.com/api-keys) |
+
+For a published FreeMilk deployment, enter these values in the app's registered API keys in **Project Details**, then publish again. Local `Run` reads `.env.local` instead. Never use a Supabase service-role key in this app: the browser uses the anon/publishable key, while the server forwards each signed-in user's access token to Supabase, where row-level security enforces ownership.
 
 ### Set up Supabase
 
@@ -94,7 +102,7 @@ The Express server exposes:
 | `POST /api/generate-skill` | Authenticated AI skill generation and job status updates |
 | `ws(s)://<app-origin>/ws` | Authenticated Supabase Realtime analysis-job updates |
 
-The API validates inputs and uses the user's Supabase access token for database access. RLS policies scope all user records to `auth.uid()`. No service-role key is used or required.
+Except for `/api/health`, `/api/config`, and `/api/catalog`, REST routes require `Authorization: Bearer <Supabase access token>`. The WebSocket client authenticates with its first message, `{"type":"auth","accessToken":"<Supabase access token>"}`. The API validates inputs and uses that user's token for database access; RLS policies scope records to `auth.uid()`. No service-role key is used or required.
 
 ## Build and test
 
