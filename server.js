@@ -3,16 +3,18 @@
 const http = require('node:http');
 const path = require('node:path');
 const { createApp } = require('./server/app.js');
-const { getSupabaseConfig, loadLocalEnvironment } = require('./server/config.js');
+const { loadLocalEnvironment } = require('./server/config.js');
 const { attachWebSocket } = require('./server/realtime.js');
+const { store: defaultStore } = require('./server/store.js');
 const validation = require('./server/validation.js');
 
 const PROJECT_ROOT = __dirname;
 
-async function start() {
+async function start({ store = defaultStore } = {}) {
   loadLocalEnvironment();
+  await store.initialize();
   const production = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
-  const app = createApp({ production });
+  const app = createApp({ production, store });
   const server = http.createServer(app);
   let vite;
 
@@ -26,7 +28,7 @@ async function start() {
     app.use(vite.middlewares);
   }
 
-  const websocketServer = attachWebSocket(server);
+  const websocketServer = attachWebSocket(server, { store });
   const portArg = process.argv.indexOf('--port');
   const port = Number(process.env.PORT || (portArg >= 0 ? process.argv[portArg + 1] : '') || 5178);
   const host = process.env.HOST || '0.0.0.0';
@@ -43,6 +45,7 @@ async function start() {
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
+  return server;
 }
 
 if (require.main === module) {
@@ -52,4 +55,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp, getSupabaseConfig, start, ...validation };
+module.exports = { createApp, start, ...validation };

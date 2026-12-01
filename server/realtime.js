@@ -1,9 +1,7 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const { WebSocket, WebSocketServer } = require('ws');
-const { createPublicClient, createUserClient, getSupabaseConfig } = require('./config.js');
-const { mapAnalysis } = require('./serializers.js');
+const { store: defaultStore } = require('./store.js');
 
 function sameOrigin(origin, request) {
   if (!origin) return true;
@@ -18,7 +16,7 @@ function sameOrigin(origin, request) {
   }
 }
 
-function attachWebSocket(server) {
+function attachWebSocket(server, { store = defaultStore } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 
   server.on('upgrade', (request, socket, head) => {
@@ -41,19 +39,18 @@ function attachWebSocket(server) {
 
   wss.on('connection', (websocket) => {
     let authenticated = false;
-    let channel = null;
-    let realtimeClient = null;
+    let eventHandler = null;
     let authTimer = setTimeout(() => websocket.close(4408, 'Authentication timed out'), 5000);
 
     const send = (message) => {
       if (websocket.readyState === WebSocket.OPEN) websocket.send(JSON.stringify(message));
     };
 
-    const cleanupChannel = () => {
-      if (!channel || !realtimeClient) return;
-      const activeChannel = channel;
-      channel = null;
-      realtimeClient.removeChannel(activeChannel).catch(() => {});
+    const cleanup = () => {
+      if (eventHandler) {
+        store.events.removeListener('analysis.update', eventHandler);
+        eventHandler = null;
+      }
     };
 
     const authenticate = async (message) => {
@@ -62,15 +59,8 @@ function attachWebSocket(server) {
         return;
       }
 
-      const config = getSupabaseConfig();
-      if (!config) {
-        websocket.close(1011, 'Account services are not configured');
-        return;
-      }
-
-      const authClient = createPublicClient(config);
-      const { data, error } = await authClient.auth.getUser(message.accessToken);
-      if (error || !data?.user) {
+      const user = await store.getUserForToken(message.accessToken);
+      if (!user) {
         websocket.close(4401, 'Session expired');
         return;
       }
@@ -78,25 +68,11 @@ function attachWebSocket(server) {
       authenticated = true;
       clearTimeout(authTimer);
       authTimer = null;
-      realtimeClient = createUserClient(config, message.accessToken);
-      await realtimeClient.realtime.setAuth(message.accessToken);
-      channel = realtimeClient.channel(`alphacn-analysis-${data.user.id}-${crypto.randomUUID()}`)
-        .on('postgres_changes', {
-          event: '*',
-          schema: 'public',
-          table: 'analysis_jobs',
-          filter: `user_id=eq.${data.user.id}`,
-        }, (payload) => {
-          const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
-          if (!row || row.user_id !== data.user.id) return;
-          send({ type: 'analysis.update', job: mapAnalysis(row) });
-        })
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') send({ type: 'ready' });
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            send({ type: 'connection.error', message: 'Live updates are temporarily unavailable.' });
-          }
-        });
+      eventHandler = ({ userId, job }) => {
+        if (userId === user.id) send({ type: 'analysis.update', job });
+      };
+      store.events.on('analysis.update', eventHandler);
+      send({ type: 'ready' });
     };
 
     const handleMessage = async (raw) => {
@@ -126,9 +102,9 @@ function attachWebSocket(server) {
 
     websocket.on('close', () => {
       if (authTimer) clearTimeout(authTimer);
-      cleanupChannel();
+      cleanup();
     });
-    websocket.on('error', cleanupChannel);
+    websocket.on('error', cleanup);
   });
 
   return wss;

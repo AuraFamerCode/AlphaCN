@@ -2,10 +2,14 @@
 
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { test } = require('node:test');
 const createLocalSkillDraft = require('../local-skill.js');
 const generateSkill = require('../server/generate-skill.js');
-const { createApp, validateIdeaInput, validateSkillInput, validRecordId } = require('../server.js');
+const { createApp, validateEmailPassword, validateIdeaInput, validateSkillInput, validRecordId } = require('../server.js');
+const { createStore } = require('../server/store.js');
 
 function invokeHandler(method, body = {}, headers = {}) {
   const req = { method, body, headers };
@@ -16,6 +20,33 @@ function invokeHandler(method, body = {}, headers = {}) {
     json(value) { this.body = value; return this; },
   };
   return Promise.resolve(generateSkill(req, res)).then(() => res);
+}
+
+async function createTestApp(t, { adminEmail = 'admin@alphacn.test', adminPassword = 'admin-test-password' } = {}) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'alphacn-test-'));
+  const dataFile = path.join(directory, 'accounts.json');
+  const store = createStore({ filePath: dataFile, adminEmail, adminPassword });
+  await store.initialize();
+  const server = createServer(createApp({ store }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+  return { baseUrl: `http://127.0.0.1:${server.address().port}`, dataFile, store };
+}
+
+async function request(baseUrl, route, { token, method = 'GET', body } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${baseUrl}${route}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const result = response.status === 204 ? null : await response.json();
+  return { response, result };
 }
 
 test('local skill drafts have safe frontmatter and a usable workflow', () => {
@@ -35,7 +66,7 @@ test('local skill drafts normalize unusual prompts and reject invalid lengths', 
   assert.throws(() => createLocalSkillDraft('x'.repeat(3001)), /20–3000/);
 });
 
-test('API rejects unsupported methods and validates prompts', async () => {
+test('AI generator rejects unsupported methods and validates prompts', async () => {
   const get = await invokeHandler('GET');
   assert.equal(get.statusCode, 405);
   assert.equal(get.headers.Allow, 'POST');
@@ -51,13 +82,13 @@ test('API rejects unsupported methods and validates prompts', async () => {
   }
 });
 
-test('API returns a generated skill without making a live provider request', async (t) => {
+test('AI generator returns a generated skill without a live provider request', async (t) => {
   const previousKey = process.env.OPENAI_API_KEY;
   const previousFetch = global.fetch;
   process.env.OPENAI_API_KEY = 'test-only';
   global.fetch = async (_url, options) => {
-    const request = JSON.parse(options.body);
-    assert.equal(request.model, 'gpt-4o-mini');
+    const requestBody = JSON.parse(options.body);
+    assert.equal(requestBody.model, 'gpt-4o-mini');
     return new Response(JSON.stringify({
       choices: [{ message: { content: '---\nname: test-skill\ndescription: Test skill.' } }],
     }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -76,8 +107,6 @@ test('API returns a generated skill without making a live provider request', asy
   assert.equal(response.statusCode, 200);
   assert.match(response.body.markdown, /name: test-skill/);
 });
-
-
 
 test('backup merge keeps existing data and persists prompt and theme as raw strings', async () => {
   const { mergeBackupData, persistBackupData } = await import('../src/local-data.mjs');
@@ -117,9 +146,13 @@ test('backup merge keeps existing data and persists prompt and theme as raw stri
   assert.deepEqual(JSON.parse(storage.getItem('alphacnSubmissions')).map((item) => item.name), ['Example']);
 });
 
-
-
-test('backend validators enforce account record shapes', () => {
+test('backend validators enforce normalized email/password and account record shapes', () => {
+  assert.deepEqual(validateEmailPassword({ email: '  USER@example.com ', password: 'password-123' }).value, {
+    email: 'user@example.com',
+    password: 'password-123',
+  });
+  assert.ok(validateEmailPassword({ email: 'invalid', password: 'password-123' }).error);
+  assert.ok(validateEmailPassword({ email: 'user@example.com', password: 'short' }).error);
   assert.equal(validateSkillInput({ id: 'accessibility-review', name: 'Accessibility review', markdown: '# Review' }).value.id, 'accessibility-review');
   assert.equal(validateSkillInput({ id: '../invalid', name: 'Skill', markdown: '# Review' }).error, 'Use a valid skill ID.');
   assert.deepEqual(validateIdeaInput({ name: 'Command menu', url: 'https://github.com/example/menu' }).value, {
@@ -131,62 +164,112 @@ test('backend validators enforce account record shapes', () => {
   assert.equal(validRecordId('not-a-uuid'), false);
 });
 
-test('backend exposes setup status and rejects shared-data access until configured', async (t) => {
-  const previousUrl = process.env.SUPABASE_URL;
-  const previousKey = process.env.SUPABASE_ANON_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_ANON_KEY;
-  t.after(() => {
-    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
-    else process.env.SUPABASE_URL = previousUrl;
-    if (previousKey === undefined) delete process.env.SUPABASE_ANON_KEY;
-    else process.env.SUPABASE_ANON_KEY = previousKey;
+test('email/password signup, sign-in, admin seeding, session persistence and sign-out work', async (t) => {
+  const { baseUrl, dataFile, store } = await createTestApp(t);
+  const config = await request(baseUrl, '/api/config');
+  assert.deepEqual(config.result, { configured: true, auth: 'email-password', storage: 'local-json', adminConfigured: true });
+  const health = await request(baseUrl, '/api/health');
+  assert.deepEqual(health.result, { ok: true, storage: 'local-json' });
+
+  const adminUser = await store.findUserByEmail('admin@alphacn.test');
+  assert.equal(adminUser.role, 'admin');
+  assert.notEqual(adminUser.passwordHash, 'admin-test-password');
+
+  const signup = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: '  PERSON@example.com ', password: 'user-password-123' },
   });
+  assert.equal(signup.response.status, 200);
+  assert.equal(signup.result.session.user.email, 'person@example.com');
+  assert.equal(signup.result.session.user.role, 'user');
+  const userToken = signup.result.session.access_token;
 
-  const server = createServer(createApp());
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const duplicate = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'person@example.com', password: 'user-password-123' },
+  });
+  assert.equal(duplicate.response.status, 409);
 
-  const config = await fetch(`${baseUrl}/api/config`);
-  assert.deepEqual(await config.json(), { configured: false });
-  const health = await fetch(`${baseUrl}/api/health`);
-  assert.deepEqual(await health.json(), { ok: true, databaseConfigured: false });
-  const catalog = await fetch(`${baseUrl}/api/catalog`);
-  assert.equal(catalog.status, 503);
-  const favorites = await fetch(`${baseUrl}/api/favorites`);
-  assert.equal(favorites.status, 503);
+  const invalidLogin = await request(baseUrl, '/api/auth/signin', {
+    method: 'POST', body: { email: 'person@example.com', password: 'wrong-password' },
+  });
+  assert.equal(invalidLogin.response.status, 401);
+  assert.equal(invalidLogin.result.error, 'Email or password is incorrect.');
+
+  const login = await request(baseUrl, '/api/auth/signin', {
+    method: 'POST', body: { email: 'PERSON@example.com', password: 'user-password-123' },
+  });
+  assert.equal(login.response.status, 200);
+
+  const adminLogin = await request(baseUrl, '/api/auth/signin', {
+    method: 'POST', body: { email: 'admin@alphacn.test', password: 'admin-test-password' },
+  });
+  assert.equal(adminLogin.result.session.user.role, 'admin');
+  const adminUsers = await request(baseUrl, '/api/admin/users', { token: adminLogin.result.session.access_token });
+  assert.equal(adminUsers.response.status, 200);
+  assert.equal(adminUsers.result.users.length, 2);
+  assert.ok(adminUsers.result.users.every((user) => !Object.hasOwn(user, 'passwordHash')));
+
+  const sessionBeforeRestart = signup.result.session.access_token;
+  const fileContents = await fs.readFile(dataFile, 'utf8');
+  assert.ok(!fileContents.includes(sessionBeforeRestart));
+  assert.ok(!fileContents.includes('user-password-123'));
+
+  const reopenedStore = createStore({ filePath: dataFile, adminEmail: 'admin@alphacn.test', adminPassword: 'admin-test-password' });
+  await reopenedStore.initialize();
+  const restartedServer = createServer(createApp({ store: reopenedStore }));
+  await new Promise((resolve) => restartedServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => restartedServer.close(resolve)));
+  const restartedBase = `http://127.0.0.1:${restartedServer.address().port}`;
+  const persistedSession = await request(restartedBase, '/api/auth/session', { token: sessionBeforeRestart });
+  assert.equal(persistedSession.result.user.email, 'person@example.com');
+
+  const logout = await request(restartedBase, '/api/auth/signout', { token: sessionBeforeRestart, method: 'POST' });
+  assert.equal(logout.response.status, 204);
+  const expired = await request(restartedBase, '/api/auth/session', { token: sessionBeforeRestart });
+  assert.equal(expired.response.status, 401);
+  assert.notEqual(userToken, login.result.session.access_token);
 });
 
-
-
-test('configured account routes require a bearer token before reaching Supabase', async (t) => {
-  const previousUrl = process.env.SUPABASE_URL;
-  const previousKey = process.env.SUPABASE_ANON_KEY;
-  process.env.SUPABASE_URL = 'https://example.supabase.co';
-  process.env.SUPABASE_ANON_KEY = 'test-anon-key';
-  t.after(() => {
-    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
-    else process.env.SUPABASE_URL = previousUrl;
-    if (previousKey === undefined) delete process.env.SUPABASE_ANON_KEY;
-    else process.env.SUPABASE_ANON_KEY = previousKey;
+test('saved workspace data is private per user and admin routes require the admin role', async (t) => {
+  const { baseUrl } = await createTestApp(t);
+  const signupUser = async (email) => request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email, password: 'secure-password-123' },
   });
+  const first = await signupUser('first@example.com');
+  const second = await signupUser('second@example.com');
+  const firstToken = first.result.session.access_token;
+  const secondToken = second.result.session.access_token;
 
-  const server = createServer(createApp());
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/favorites`);
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: 'Sign in to continue.' });
+  const favorite = await request(baseUrl, '/api/favorites/command-menu', { token: firstToken, method: 'PUT' });
+  assert.equal(favorite.response.status, 204);
+  const skill = await request(baseUrl, '/api/skills', {
+    token: firstToken,
+    method: 'PUT',
+    body: { id: 'review-skill', name: 'Review skill', markdown: '# Review' },
+  });
+  assert.equal(skill.result.skill.id, 'review-skill');
+  const idea = await request(baseUrl, '/api/ideas', {
+    token: firstToken,
+    method: 'POST',
+    body: { name: 'Useful menu', url: 'https://github.com/example/menu' },
+  });
+  assert.equal(idea.response.status, 201);
+
+  const secondFavorites = await request(baseUrl, '/api/favorites', { token: secondToken });
+  const secondSkills = await request(baseUrl, '/api/skills', { token: secondToken });
+  const secondIdeas = await request(baseUrl, '/api/ideas', { token: secondToken });
+  assert.deepEqual(secondFavorites.result.favorites, []);
+  assert.deepEqual(secondSkills.result.skills, []);
+  assert.deepEqual(secondIdeas.result.ideas, []);
+
+  const forbiddenAdmin = await request(baseUrl, '/api/admin/users', { token: firstToken });
+  assert.equal(forbiddenAdmin.response.status, 403);
+  const unauthenticated = await request(baseUrl, '/api/favorites');
+  assert.equal(unauthenticated.response.status, 401);
 });
-
 
 test('malformed JSON requests receive a clear client error', async (t) => {
-  const server = createServer(createApp());
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/config`, {
+  const { baseUrl } = await createTestApp(t, { adminEmail: 'admin@alphacn.test', adminPassword: '' });
+  const response = await fetch(`${baseUrl}/api/config`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: '{',

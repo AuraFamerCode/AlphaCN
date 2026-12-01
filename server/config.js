@@ -2,9 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createClient } = require('@supabase/supabase-js');
+const { isValidEmail } = require('./validation.js');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
+const DEFAULT_ADMIN_EMAIL = 'admin@alphacn.local';
 
 function loadLocalEnvironment() {
   const envPath = path.join(PROJECT_ROOT, '.env.local');
@@ -24,32 +25,15 @@ function loadLocalEnvironment() {
   }
 }
 
-function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || '').trim();
-  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
-  if (!url || !anonKey) return null;
-
-  try {
-    const parsed = new URL(url);
-    if (!['https:', 'http:'].includes(parsed.protocol)) return null;
-    if (parsed.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) return null;
-    return { url: parsed.origin, anonKey };
-  } catch {
-    return null;
-  }
+function getAdminConfig(overrides = {}) {
+  const email = String(overrides.adminEmail ?? process.env.ADMIN_EMAIL ?? DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+  if (!isValidEmail(email)) throw new Error('ADMIN_EMAIL must be a valid email address.');
+  return { email, password: String(overrides.adminPassword ?? process.env.ADMIN_PASSWORD ?? '') };
 }
 
-function createPublicClient(config) {
-  return createClient(config.url, config.anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+function getDataFilePath(overrides = {}) {
+  const configuredPath = overrides.filePath ?? process.env.DATA_FILE ?? path.join(PROJECT_ROOT, 'data', 'alphacn.json');
+  return path.resolve(PROJECT_ROOT, configuredPath);
 }
 
-function createUserClient(config, accessToken) {
-  return createClient(config.url, config.anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${accessToken}` } },
-  });
-}
-
-module.exports = { createPublicClient, createUserClient, getSupabaseConfig, loadLocalEnvironment };
+module.exports = { DEFAULT_ADMIN_EMAIL, getAdminConfig, getDataFilePath, loadLocalEnvironment };

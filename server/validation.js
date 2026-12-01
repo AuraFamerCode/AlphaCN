@@ -4,6 +4,22 @@ const MAX_SKILLS_PER_USER = 20;
 const MAX_IDEAS_PER_USER = 50;
 const MAX_MARKDOWN_LENGTH = 120_000;
 
+function normalizeEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function isValidEmail(email) {
+  return typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function validateEmailPassword(body) {
+  const email = normalizeEmail(body?.email);
+  const password = typeof body?.password === 'string' ? body.password : '';
+  if (!isValidEmail(email)) return { error: 'Enter a valid email address.' };
+  if (password.length < 8 || password.length > 128) return { error: 'Password must be between 8 and 128 characters.' };
+  return { value: { email, password } };
+}
+
 function validateSkillInput(body) {
   const id = typeof body?.id === 'string' ? body.id.trim() : '';
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
@@ -38,7 +54,10 @@ module.exports = {
   MAX_IDEAS_PER_USER,
   MAX_MARKDOWN_LENGTH,
   MAX_SKILLS_PER_USER,
+  isValidEmail,
+  normalizeEmail,
   validRecordId,
+  validateEmailPassword,
   validateIdeaInput,
   validateSkillInput,
 };

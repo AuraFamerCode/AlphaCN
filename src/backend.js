@@ -1,35 +1,56 @@
-import { createClient } from '@supabase/supabase-js';
+const SESSION_STORAGE_KEY = 'alphacnSessionToken';
 
-let clientPromise;
-
-export async function loadAuthClient() {
-  if (!clientPromise) {
-    clientPromise = fetch('/api/config', { cache: 'no-store' })
-      .then(async (response) => {
-        const config = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(config.error || 'Could not load account configuration.');
-        if (!config.configured) return { client: null, configured: false };
-        if (typeof config.supabaseUrl !== 'string' || typeof config.supabaseAnonKey !== 'string') {
-          throw new Error('Account configuration is incomplete.');
-        }
-        return {
-          configured: true,
-          client: createClient(config.supabaseUrl, config.supabaseAnonKey, {
-            auth: {
-              autoRefreshToken: true,
-              detectSessionInUrl: true,
-              flowType: 'pkce',
-              persistSession: true,
-            },
-          }),
-        };
-      })
-      .catch((error) => {
-        clientPromise = null;
-        throw error;
-      });
+function readSessionToken() {
+  try {
+    return window.localStorage.getItem(SESSION_STORAGE_KEY);
+  } catch {
+    return null;
   }
-  return clientPromise;
+}
+
+function writeSessionToken(token) {
+  try {
+    if (token) window.localStorage.setItem(SESSION_STORAGE_KEY, token);
+    else window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Keep the current session usable if browser storage is unavailable.
+  }
+}
+
+export async function loadSession() {
+  const token = readSessionToken();
+  if (!token) return null;
+  try {
+    const result = await apiRequest('/api/auth/session', { token });
+    return { access_token: token, user: result.user };
+  } catch (error) {
+    if (error.status === 401) {
+      writeSessionToken(null);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function signUp(email, password) {
+  const result = await apiRequest('/api/auth/signup', { method: 'POST', body: { email, password } });
+  writeSessionToken(result.session.access_token);
+  return result.session;
+}
+
+export async function signIn(email, password) {
+  const result = await apiRequest('/api/auth/signin', { method: 'POST', body: { email, password } });
+  writeSessionToken(result.session.access_token);
+  return result.session;
+}
+
+export async function signOut(token) {
+  try {
+    await apiRequest('/api/auth/signout', { token, method: 'POST' });
+  } catch (error) {
+    if (error.status !== 401) throw error;
+  }
+  writeSessionToken(null);
 }
 
 export async function apiRequest(path, { token, method = 'GET', body, signal } = {}) {

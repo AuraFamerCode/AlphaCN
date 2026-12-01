@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
-import { apiRequest, connectAnalysisSocket, loadAuthClient } from './backend.js';
+import { apiRequest, connectAnalysisSocket, loadSession, signIn, signOut as endSession, signUp } from './backend.js';
 import {
   isSkillRecord,
   isSubmissionRecord,
@@ -140,11 +140,9 @@ export default function App() {
   const [submissions, setSubmissions] = useState(() => readJsonList(SUBMISSION_STORAGE_KEY, isSubmissionRecord));
   const [backendStatus, setBackendStatus] = useState('loading');
   const [backendMessage, setBackendMessage] = useState('');
-  const [authClient, setAuthClient] = useState(null);
   const [session, setSession] = useState(null);
   const [accountMode, setAccountMode] = useState('sign-in');
   const [accountError, setAccountError] = useState('');
-  const [accountNotice, setAccountNotice] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
   const [analysisJobs, setAnalysisJobs] = useState([]);
@@ -190,34 +188,13 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    let subscription;
-
     async function initializeAccounts() {
       try {
-        const result = await loadAuthClient();
+        const currentSession = await loadSession();
         if (!active) return;
-        if (!result.configured || !result.client) {
-          setBackendStatus('local');
-          setBackendMessage('Cloud accounts are not configured. Your browser-only workspace is still available.');
-          return;
-        }
-
-        setAuthClient(result.client);
+        setSession(currentSession);
         setBackendStatus('ready');
-        const authState = result.client.auth.onAuthStateChange((event, nextSession) => {
-          if (!active) return;
-          setSession(nextSession);
-          if (event === 'PASSWORD_RECOVERY') {
-            setAccountMode('update-password');
-            setAccountError('');
-            setAccountNotice('Choose a new password for your account.');
-            setDialogType('account');
-          }
-        });
-        subscription = authState.data.subscription;
-        const { data, error } = await result.client.auth.getSession();
-        if (error) throw error;
-        if (active) setSession(data.session);
+        setBackendMessage('Email/password accounts use local server storage.');
       } catch (error) {
         if (!active) return;
         setBackendStatus('error');
@@ -226,10 +203,7 @@ export default function App() {
     }
 
     initializeAccounts();
-    return () => {
-      active = false;
-      subscription?.unsubscribe();
-    };
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -404,50 +378,24 @@ export default function App() {
     if (trigger) lastTriggerRef.current = trigger;
     setAccountMode(session ? 'account' : 'sign-in');
     setAccountError('');
-    setAccountNotice('');
     setDialogType('account');
   }
 
   async function handleAccountSubmit(event) {
     event.preventDefault();
-    if (!authClient) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') || '').trim();
     const password = String(form.get('password') || '');
-    const newPassword = String(form.get('newPassword') || '');
     setAuthBusy(true);
     setAccountError('');
-    setAccountNotice('');
 
     try {
-      if (accountMode === 'sign-up') {
-        const { data, error } = await authClient.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin },
-        });
-        if (error) throw error;
-        if (data.session) {
-          setDialogType(null);
-          showToast('Account created. Your workspace is syncing.');
-        } else {
-          setAccountNotice('Check your email for a confirmation link, then sign in.');
-        }
-      } else if (accountMode === 'forgot') {
-        const { error } = await authClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
-        if (error) throw error;
-        setAccountNotice('If an account exists for that address, a password reset link is on its way.');
-      } else if (accountMode === 'update-password') {
-        const { error } = await authClient.auth.updateUser({ password: newPassword });
-        if (error) throw error;
-        setAccountMode('account');
-        setAccountNotice('Your password has been updated.');
-      } else {
-        const { error } = await authClient.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        setDialogType(null);
-        showToast('Signed in. Your workspace is syncing.');
-      }
+      const nextSession = accountMode === 'sign-up'
+        ? await signUp(email, password)
+        : await signIn(email, password);
+      setSession(nextSession);
+      setDialogType(null);
+      showToast(accountMode === 'sign-up' ? 'Account created. Your workspace is syncing.' : 'Signed in. Your workspace is syncing.');
     } catch (error) {
       setAccountError(error.message || 'The account request could not be completed.');
     } finally {
@@ -456,16 +404,18 @@ export default function App() {
   }
 
   async function signOut() {
-    if (!authClient) return;
+    if (!session?.access_token) return;
     setAuthBusy(true);
-    const { error } = await authClient.auth.signOut();
-    setAuthBusy(false);
-    if (error) {
+    try {
+      await endSession(session.access_token);
+      setSession(null);
+      setDialogType(null);
+      showToast('Signed out. Browser-only data is active.');
+    } catch (error) {
       setAccountError(error.message || 'Could not sign out.');
-      return;
+    } finally {
+      setAuthBusy(false);
     }
-    setDialogType(null);
-    showToast('Signed out. Browser-only data is active.');
   }
 
   function closeDialog() {
@@ -865,31 +815,30 @@ export default function App() {
       </main>
 
       {dialogType === 'account' ? <Dialog
-        title={accountMode === 'account' ? 'Your account' : accountMode === 'sign-up' ? 'Create an account' : accountMode === 'forgot' ? 'Reset your password' : accountMode === 'update-password' ? 'Choose a new password' : 'Sign in'}
-        subtitle={backendStatus === 'ready' ? 'Your personal AlphaCN workspace' : 'Account services are not available yet'}
+        title={accountMode === 'account' ? 'Your account' : accountMode === 'sign-up' ? 'Create an account' : 'Sign in'}
+        subtitle={backendStatus === 'ready' ? 'Email and password · local server storage' : 'Account services are not available yet'}
         closeRef={dialogCloseRef}
         onClose={closeDialog}
         onKeyDown={handleDialogKeyDown}
       >
         <div className="dialog-body">
           {backendStatus === 'loading' ? <p className="account-copy" role="status">Checking account services…</p> : backendStatus !== 'ready' ? <>
-            <p className="account-copy">Browsing and local drafts work without an account. To enable shared accounts, configure Supabase and apply the database migration.</p>
-            <p className="cloud-status" data-state={backendStatus === 'error' ? 'error' : ''}>{backendStatus === 'error' ? backendMessage : 'Set SUPABASE_URL and SUPABASE_ANON_KEY on the server, then run supabase/migrations/001_initial_schema.sql in your Supabase project.'}</p>
-          </> : accountLoading && accountMode !== 'update-password' ? <p className="account-copy" role="status">Loading your shared workspace…</p> : session && accountMode !== 'update-password' ? <>
-            <p className="account-copy">Signed in as <strong>{session.user.email}</strong>. Your favorites, saved skills, and ideas are shared across your devices.</p>
+            <p className="account-copy">Browsing and local drafts work without an account. Email/password accounts require the local application server.</p>
+            <p className="cloud-status" data-state={backendStatus === 'error' ? 'error' : ''}>{backendMessage || 'The local account server is unavailable. Restart the application and try again.'}</p>
+          </> : accountLoading && accountMode === 'account' ? <p className="account-copy" role="status">Loading your shared workspace…</p> : session ? <>
+            <p className="account-copy">Signed in as <strong>{session.user.email}</strong>. Your favorites, saved skills, and ideas are stored on this app server. <span className="draft-badge">{session.user.role === 'admin' ? 'ADMIN' : 'MEMBER'}</span></p>
             <div className="analysis-activity" data-state={analysisConnection}><span className="analysis-indicator" aria-hidden="true" />Live analysis updates: {analysisConnection}</div>
             <div className="submission-actions"><button className="button dark" type="button" onClick={signOut} disabled={authBusy}>{authBusy ? 'Signing out…' : 'Sign out'}</button></div>
           </> : <>
-            <p className="account-copy">{accountMode === 'sign-up' ? 'Create an account to sync your personal workspace.' : accountMode === 'forgot' ? 'Enter your account email and we’ll send a reset link if it matches an account.' : accountMode === 'update-password' ? 'Choose a strong password you have not used elsewhere.' : 'Sign in to sync favorites, skills, and ideas across devices.'}</p>
-            <form className="account-form" onSubmit={handleAccountSubmit}>
-              {accountMode !== 'update-password' ? <label className="field-label">Email<input name="email" type="email" autoComplete="email" required maxLength="254" /></label> : null}
-              {accountMode === 'sign-in' || accountMode === 'sign-up' ? <label className="field-label">Password<input name="password" type="password" autoComplete={accountMode === 'sign-up' ? 'new-password' : 'current-password'} required minLength="8" /></label> : null}
-              {accountMode === 'update-password' ? <label className="field-label">New password<input name="newPassword" type="password" autoComplete="new-password" required minLength="8" /></label> : null}
+            <p className="account-copy">{accountMode === 'sign-up' ? 'Create an account with your email address and a password.' : 'Sign in to access your saved favorites, skills, and ideas.'}</p>
+            <form className="account-form" onSubmit={handleAccountSubmit} aria-busy={authBusy}>
+              <label className="field-label" htmlFor="accountEmail">Email<input id="accountEmail" name="email" type="email" autoComplete="email" spellCheck={false} required maxLength="254" /></label>
+              <label className="field-label" htmlFor="accountPassword">Password<input id="accountPassword" name="password" type="password" autoComplete={accountMode === 'sign-up' ? 'new-password' : 'current-password'} required minLength="8" maxLength="128" /></label>
+              {accountMode === 'sign-up' ? <p className="account-copy">Email verification and password-reset email are not configured. Keep your password safe.</p> : null}
               {accountError ? <p className="account-error" role="alert">{accountError}</p> : null}
-              {accountNotice ? <p className="account-notice" role="status">{accountNotice}</p> : null}
-              <div className="submission-actions"><button className="button dark" type="submit" disabled={authBusy}>{authBusy ? 'Working…' : accountMode === 'sign-up' ? 'Create account' : accountMode === 'forgot' ? 'Send reset link' : accountMode === 'update-password' ? 'Update password' : 'Sign in'}</button></div>
+              <div className="submission-actions"><button className="button dark" type="submit" disabled={authBusy} aria-busy={authBusy}>{authBusy ? 'Working…' : accountMode === 'sign-up' ? 'Create account' : 'Sign in'}</button></div>
             </form>
-            {accountMode === 'sign-in' ? <div className="account-links"><button className="text-link" type="button" onClick={() => { setAccountMode('sign-up'); setAccountError(''); setAccountNotice(''); }}>Create an account</button><button className="text-link" type="button" onClick={() => { setAccountMode('forgot'); setAccountError(''); setAccountNotice(''); }}>Forgot password?</button></div> : accountMode !== 'update-password' ? <div className="account-links"><button className="text-link" type="button" onClick={() => { setAccountMode('sign-in'); setAccountError(''); setAccountNotice(''); }}>Back to sign in</button></div> : null}
+            <div className="account-links">{accountMode === 'sign-in' ? <button className="text-link" type="button" onClick={() => { setAccountMode('sign-up'); setAccountError(''); }}>Create an account</button> : <button className="text-link" type="button" onClick={() => { setAccountMode('sign-in'); setAccountError(''); }}>Back to sign in</button>}</div>
           </>}
         </div>
       </Dialog> : null}
