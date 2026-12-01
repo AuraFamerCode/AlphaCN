@@ -179,3 +179,18 @@ test('configured account routes require a bearer token before reaching Supabase'
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: 'Sign in to continue.' });
 });
+
+
+test('malformed JSON requests receive a clear client error', async (t) => {
+  const server = createServer(createApp());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/config`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{',
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'Request body must be valid JSON.' });
+});

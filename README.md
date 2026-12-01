@@ -125,8 +125,15 @@ The application requires a server runtime; it is not a static-only deployment. T
 
 ```text
 .
-├── server.js                          Express API, WebSocket, and Vite/production hosting
-├── server/generate-skill.js           Server-side OpenAI skill generator
+├── server.js                          Process entry point and development/production hosting
+├── server/
+│   ├── app.js                          Express API routes and middleware
+│   ├── config.js                       Environment and Supabase client setup
+│   ├── database-errors.js              Database error responses
+│   ├── generate-skill.js                Server-side OpenAI skill generator
+│   ├── realtime.js                      Authenticated WebSocket/Realtime updates
+│   ├── serializers.js                   Database-to-API response mapping
+│   └── validation.js                    Request validation and limits
 ├── src/
 │   ├── App.jsx                        React application, account flows, and workspace UI
 │   ├── backend.js                     Supabase Auth, API requests, and WebSocket client

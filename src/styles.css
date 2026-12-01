@@ -1,4 +1,4 @@
-.dark-mode {
+:root.dark-mode {
   color-scheme: dark;
   --bg: #09090b;
   --fg: #fafafa;
