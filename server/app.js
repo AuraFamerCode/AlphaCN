@@ -4,6 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const generateSkill = require('./generate-skill.js');
 const { store: defaultStore } = require('./store.js');
+const { ROLES, requireRole } = require('./authorization.js');
 const { mapAnalysis, mapIdea, mapSkill, toPublicUser } = require('./serializers.js');
 const { hashPassword, verifyPassword } = require('./auth.js');
 const {
@@ -51,12 +52,13 @@ function createApp({ production = false, store: accountStore = defaultStore } = 
     res.json({ session: { access_token: token, user: toPublicUser(user) } });
   }
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, storage: 'local-json' });
+  app.get('/api/health', async (_req, res) => {
+    await accountStore.healthCheck();
+    res.json({ ok: true, storage: 'sqlite-prisma' });
   });
 
   app.get('/api/config', (_req, res) => {
-    res.json({ configured: true, auth: 'email-password', storage: 'local-json', adminConfigured: accountStore.isAdminConfigured() });
+    res.json({ configured: true, auth: 'email-password', storage: 'sqlite-prisma', adminConfigured: accountStore.isAdminConfigured() });
   });
 
   app.get('/api/catalog', (_req, res) => {
@@ -110,9 +112,13 @@ function createApp({ production = false, store: accountStore = defaultStore } = 
     res.status(204).end();
   });
 
-  app.get('/api/admin/users', requireUser, async (req, res) => {
-    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Administrator access is required.' });
+  app.get('/api/admin/users', requireUser, requireRole(ROLES.ADMIN), async (_req, res) => {
     res.json({ users: await accountStore.listUsers() });
+  });
+
+  app.get('/api/admin/overview', requireUser, requireRole(ROLES.ADMIN), async (_req, res) => {
+    const overview = await accountStore.getAdminOverview();
+    res.json({ ...overview, catalogComponents: catalogData.components.length });
   });
 
   app.get('/api/favorites', requireUser, async (req, res) => {

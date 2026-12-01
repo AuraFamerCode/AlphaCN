@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  role         String         @default("user")
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  sessions     Session[]
+  favorites    Favorite[]
+  skills       Skill[]
+  ideas        Idea[]
+  analysisJobs AnalysisJob[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Favorite {
+  userId      String
+  componentId String
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, componentId])
+  @@index([componentId])
+}
+
+model Skill {
+  userId  String
+  id      String
+  name    String
+  markdown String
+  savedAt DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, savedAt])
+}
+
+model Idea {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  url       String
+  nameKey   String
+  urlKey    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, nameKey, urlKey])
+  @@index([userId, createdAt])
+}
+
+model AnalysisJob {
+  id        String   @id @default(uuid())
+  userId    String
+  kind      String
+  status    String
+  message   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@index([status])
+}

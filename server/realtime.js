@@ -1,6 +1,7 @@
 'use strict';
 
 const { WebSocket, WebSocketServer } = require('ws');
+const { ROLES } = require('./authorization.js');
 const { store: defaultStore } = require('./store.js');
 
 function sameOrigin(origin, request) {
@@ -69,6 +70,7 @@ function attachWebSocket(server, { store = defaultStore } = {}) {
       clearTimeout(authTimer);
       authTimer = null;
       eventHandler = ({ userId, job }) => {
+        if (user.role === ROLES.ADMIN) send({ type: 'admin.analysis.update' });
         if (userId === user.id) send({ type: 'analysis.update', job });
       };
       store.events.on('analysis.update', eventHandler);

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
+import AdminDashboard from './AdminDashboard.jsx';
 import { apiRequest, connectAnalysisSocket, loadSession, signIn, signOut as endSession, signUp } from './backend.js';
 import {
   isSkillRecord,
@@ -147,6 +148,7 @@ export default function App() {
   const [accountLoading, setAccountLoading] = useState(false);
   const [analysisJobs, setAnalysisJobs] = useState([]);
   const [analysisConnection, setAnalysisConnection] = useState('disconnected');
+  const [adminSocketRevision, setAdminSocketRevision] = useState(0);
   const [skillStatus, setSkillStatus] = useState({ message: 'Create a local starter draft, or sign in to save it across devices.', state: '' });
   const [draftMeta, setDraftMeta] = useState('Your draft will appear here.');
   const [draftBadge, setDraftBadge] = useState('DRAFT');
@@ -259,6 +261,10 @@ export default function App() {
     });
 
     const disconnect = connectAnalysisSocket(token, (message) => {
+      if (message.type === 'admin.analysis.update' && session?.user?.role === 'admin') {
+        setAdminSocketRevision((revision) => revision + 1);
+        return;
+      }
       if (message.type !== 'analysis.update' || !message.job) return;
       setAnalysisJobs((current) => [message.job, ...current.filter((job) => job.id !== message.job.id)]
         .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))
@@ -730,6 +736,7 @@ export default function App() {
           <a className={activeNav === 'components' ? 'active' : ''} href="#catalog" aria-current={activeNav === 'components' ? 'page' : undefined} onClick={() => { setActiveNav('components'); changeCategory('All'); }}>Components</a>
           <a className={activeNav === 'skills' ? 'active' : ''} href="#skill-lab" aria-current={activeNav === 'skills' ? 'page' : undefined} onClick={() => setActiveNav('skills')}>Skill Studio</a>
           <a className={activeNav === 'about' ? 'active' : ''} href="#about" aria-current={activeNav === 'about' ? 'page' : undefined} onClick={() => setActiveNav('about')}>About</a>
+          {session?.user?.role === 'admin' ? <a className={activeNav === 'dashboard' ? 'active' : ''} href="#admin-dashboard" aria-current={activeNav === 'dashboard' ? 'page' : undefined} onClick={() => setActiveNav('dashboard')}>Dashboard</a> : null}
         </nav>
         <div className="top-actions">
           <button className="icon-button" type="button" onClick={changeTheme} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`} title="Toggle theme"><Icon name={isDark ? 'sun' : 'moon'} /></button>
@@ -753,6 +760,7 @@ export default function App() {
         </section>
         {backendMessage ? <p className="cloud-status" data-state={session ? 'error' : ''} role="status">{backendMessage}</p> : null}
         {session && accountLoading ? <p className="cloud-status" role="status">Loading your shared workspace…</p> : null}
+        {session?.user?.role === 'admin' ? <AdminDashboard accessToken={session.access_token} socketRevision={adminSocketRevision} connection={analysisConnection} /> : null}
 
         <div className="market-layout" id="catalog">
           <aside className="sidebar" aria-label="Marketplace categories">

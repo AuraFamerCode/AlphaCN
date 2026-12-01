@@ -4,6 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { createApp } = require('./server/app.js');
 const { loadLocalEnvironment } = require('./server/config.js');
+const { migrateDatabase } = require('./server/database.js');
 const { attachWebSocket } = require('./server/realtime.js');
 const { store: defaultStore } = require('./server/store.js');
 const validation = require('./server/validation.js');
@@ -12,6 +13,7 @@ const PROJECT_ROOT = __dirname;
 
 async function start({ store = defaultStore } = {}) {
   loadLocalEnvironment();
+  migrateDatabase(store.getDatabaseUrl());
   await store.initialize();
   const production = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
   const app = createApp({ production, store });
@@ -40,6 +42,7 @@ async function start({ store = defaultStore } = {}) {
     websocketServer.close();
     server.close(async () => {
       if (vite) await vite.close();
+      await store.close();
       process.exit(0);
     });
   };

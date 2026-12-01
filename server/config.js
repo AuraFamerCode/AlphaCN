@@ -6,6 +6,7 @@ const { isValidEmail } = require('./validation.js');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DEFAULT_ADMIN_EMAIL = 'admin@alphacn.local';
+const DEFAULT_DATABASE_URL = 'file:../data/alphacn.db';
 
 function loadLocalEnvironment() {
   const envPath = path.join(PROJECT_ROOT, '.env.local');
@@ -32,8 +33,14 @@ function getAdminConfig(overrides = {}) {
 }
 
 function getDataFilePath(overrides = {}) {
-  const configuredPath = overrides.filePath ?? process.env.DATA_FILE ?? path.join(PROJECT_ROOT, 'data', 'alphacn.json');
+  const configuredPath = overrides.legacyDataFilePath ?? process.env.DATA_FILE ?? path.join(PROJECT_ROOT, 'data', 'alphacn.json');
   return path.resolve(PROJECT_ROOT, configuredPath);
 }
 
-module.exports = { DEFAULT_ADMIN_EMAIL, getAdminConfig, getDataFilePath, loadLocalEnvironment };
+function getDatabaseUrl(overrides = {}) {
+  if (overrides.databaseUrl) return String(overrides.databaseUrl);
+  if (overrides.filePath) return `file:${path.resolve(PROJECT_ROOT, overrides.filePath)}`;
+  return String(process.env.DATABASE_URL || DEFAULT_DATABASE_URL);
+}
+
+module.exports = { DEFAULT_ADMIN_EMAIL, DEFAULT_DATABASE_URL, getAdminConfig, getDataFilePath, getDatabaseUrl, loadLocalEnvironment };
