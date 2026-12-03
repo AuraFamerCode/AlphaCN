@@ -7,6 +7,7 @@ The catalog is a seeded collection of illustrative previews, not a public market
 ## Features
 
 - Browse, search, filter, and sort a shared sample component catalog.
+- Download standalone HTML snapshots of catalog previews for local viewing or adaptation.
 - Sign up and sign in with an email address and password.
 - Save favorites, reusable skills, and component ideas to a per-user workspace.
 - Create a local `SKILL.md` draft without sending a network request; edit, save, or download it.
@@ -80,7 +81,7 @@ Existing browser-only data is not silently moved into an account. Before signing
 
 ### Catalog and ideas
 
-Catalog data comes from the bundled sample catalog. Catalog content and statistics are illustrative. Use **Add a component** to save a private idea with its name and repository URL. Ideas are not published or submitted to a third party.
+Catalog data comes from the bundled sample catalog, and its content and statistics are illustrative. Choose **Download preview** on a card to save a self-contained HTML snapshot of the rendered preview. These are not original component implementations; source code and install links are not available. Use **Add a component** to save a private idea with its name and repository URL. Ideas are not published or submitted to a third party.
 
 ### Skill Studio
 
@@ -120,6 +121,7 @@ Authenticated REST routes require `Authorization: Bearer <session token>`. The W
 
 - [Architecture and data flow](docs/architecture.md)
 - [HTTP and WebSocket API reference](docs/api.md)
+- [Agent skill usage instructions](public/llm.txt), served at `/llm.txt`
 
 ## Build and test
 
@@ -157,6 +159,8 @@ The application requires a server runtime; it is not a static-only deployment. S
 ├── prisma/
 │   ├── schema.prisma                   SQLite data models and relations
 │   └── migrations/                     Versioned database migrations
+├── public/
+│   └── llm.txt                          Agent guidance, served at /llm.txt
 ├── src/
 │   ├── App.jsx                         React application, account flows, and workspace UI
 │   ├── AdminDashboard.jsx              Role-gated account and analysis overview

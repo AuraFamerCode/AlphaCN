@@ -69,6 +69,20 @@ test('local skill drafts normalize unusual prompts and reject invalid lengths', 
   assert.throws(() => createLocalSkillDraft('x'.repeat(3001)), /20–3000/);
 });
 
+test('component preview exports are standalone HTML snapshots with escaped metadata', async () => {
+  const { buildComponentPreviewHtml } = await import('../src/component-download.mjs');
+  const html = buildComponentPreviewHtml(
+    { name: 'Search <menu>', category: 'Navigation & tools', description: 'A "quick" menu & search.' },
+    '<div class="mini"><strong>Example preview</strong></div>',
+  );
+
+  assert.match(html, /<title>Search &lt;menu&gt; — AlphaCN preview<\/title>/);
+  assert.match(html, /Navigation &amp; tools preview/);
+  assert.match(html, /A &quot;quick&quot; menu &amp; search\./);
+  assert.match(html, /<div class="mini"><strong>Example preview<\/strong><\/div>/);
+  assert.match(html, /Original component source is not included/);
+});
+
 test('AI generator rejects unsupported methods and validates prompts', async () => {
   const get = await invokeHandler('GET');
   assert.equal(get.statusCode, 405);

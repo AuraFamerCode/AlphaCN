@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
 import AdminDashboard from './AdminDashboard.jsx';
+import { downloadComponentPreview } from './component-download.mjs';
 import { apiRequest, connectAnalysisSocket, loadSession, signIn, signOut as endSession, signUp } from './backend.js';
 import {
   isSkillRecord,
@@ -67,10 +68,12 @@ function safeSkillFilename(markdown) {
   return `${match ? match[1] : 'agent-skill'}.md`;
 }
 
-function ComponentCard({ component, isSaved, onToggleSave, onOpen }) {
+function ComponentCard({ component, isSaved, onToggleSave, onOpen, onDownload }) {
+  const previewRef = useRef(null);
+
   return (
     <article className="component-card">
-      <div className="card-preview">
+      <div className="card-preview" ref={previewRef}>
         <ComponentPreview type={component.type} />
         <button
           className={`favorite${isSaved ? ' saved' : ''}`}
@@ -100,6 +103,11 @@ function ComponentCard({ component, isSaved, onToggleSave, onOpen }) {
             <span className="stat"><Icon name="download" />{formatCount(component.downloads)}</span>
             <span className="stat"><Icon name="heart" />{formatCount(component.likes)}</span>
           </span>
+        </div>
+        <div className="card-download-row">
+          <button className="button small component-download-button" type="button" onClick={() => onDownload(component, previewRef.current?.querySelector('.mini'))}>
+            <Icon name="download" />Download preview
+          </button>
         </div>
       </div>
     </article>
@@ -330,6 +338,14 @@ export default function App() {
 
   function showToast(message) {
     setToastMessage(message);
+  }
+
+  function downloadComponent(component, previewElement) {
+    if (downloadComponentPreview(component, previewElement)) {
+      showToast(`${component.name} preview downloaded.`);
+      return;
+    }
+    showToast('Could not prepare this preview for download.');
   }
 
   function changeCategory(nextCategory) {
@@ -793,9 +809,9 @@ export default function App() {
               </div>
             </div>
             <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span><span>{backendStatus === 'ready' && !catalogError ? 'Shared catalog' : 'Sample catalog'}</span></div>
-            {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
+            {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} onDownload={downloadComponent} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
             <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 6)}>Load more components</button> : null}</div>
-            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative; component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices; without an account, they stay in this browser.'}</p>
+            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices; without an account, they stay in this browser.'}</p>
           </section>
         </div>
 
@@ -851,7 +867,7 @@ export default function App() {
         </div>
       </Dialog> : null}
 
-      {dialogType === 'detail' && selectedComponent ? <Dialog title={selectedComponent.name} subtitle={`${selectedComponent.category} component · by ${selectedComponent.author}`} closeRef={dialogCloseRef} onClose={closeDialog} onKeyDown={handleDialogKeyDown}><div className="dialog-body"><div className="dialog-preview"><ComponentPreview type={selectedComponent.type} /></div><div className="dialog-section-title">Availability</div><p className="availability-note">This is an illustrative preview. Component source and install links are not published yet.</p><div className="dialog-foot"><span>Illustrative stats · {formatCount(selectedComponent.downloads)} installs · {formatCount(selectedComponent.likes)} likes</span><button className="button dark small" type="button" aria-pressed={saved.has(selectedComponent.id)} onClick={() => toggleSaved(selectedComponent.id)}><Icon name="bookmark" />{saved.has(selectedComponent.id) ? 'Saved' : 'Save component'}</button></div></div></Dialog> : null}
+      {dialogType === 'detail' && selectedComponent ? <Dialog title={selectedComponent.name} subtitle={`${selectedComponent.category} component · by ${selectedComponent.author}`} closeRef={dialogCloseRef} onClose={closeDialog} onKeyDown={handleDialogKeyDown}><div className="dialog-body"><div className="dialog-preview"><ComponentPreview type={selectedComponent.type} /></div><div className="dialog-section-title">Availability</div><p className="availability-note">This is an illustrative preview. Download its standalone HTML snapshot from the catalog card; original component source is not included.</p><div className="dialog-foot"><span>Illustrative stats · {formatCount(selectedComponent.downloads)} installs · {formatCount(selectedComponent.likes)} likes</span><button className="button dark small" type="button" aria-pressed={saved.has(selectedComponent.id)} onClick={() => toggleSaved(selectedComponent.id)}><Icon name="bookmark" />{saved.has(selectedComponent.id) ? 'Saved' : 'Save component'}</button></div></div></Dialog> : null}
 
       {dialogType === 'submission' ? <Dialog title="Add a component idea" subtitle={session ? 'Save it to your account for review later.' : 'Save it in this browser, or sign in to sync it.'} closeRef={dialogCloseRef} onClose={closeDialog} onKeyDown={handleDialogKeyDown}><div className="dialog-body"><p className="submission-disclaimer">Ideas are private to your account and are not published or submitted to anyone.</p><form id="submissionForm" onSubmit={handleSubmission} noValidate>
         <label className="field-label" htmlFor="submissionName">Component name</label><input ref={submissionNameRef} id="submissionName" type="text" autoComplete="name" required minLength="2" maxLength="80" placeholder="e.g. Responsive command menu" value={submissionName} aria-invalid={submissionError ? 'true' : undefined} aria-describedby={submissionError ? 'submissionError' : undefined} onChange={(event) => { setSubmissionName(event.target.value); setSubmissionError(''); }} />
