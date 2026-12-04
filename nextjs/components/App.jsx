@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
+import STARTER_SKILLS from './starter-skills.json';
 import createLocalSkillDraft from './local-skill.mjs';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
 import AdminDashboard from './AdminDashboard.jsx';
@@ -142,7 +143,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('Recommended');
   const [sortOrder, setSortOrder] = useState('Recommended');
   const [query, setQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(12);
+  const [visibleLimit, setVisibleLimit] = useState(24);
   const [catalogItems, setCatalogItems] = useState(COMPONENTS);
   const [catalogError, setCatalogError] = useState('');
   const [saved, setSaved] = useState(() => new Set(readJsonList('savedComponents', (id) => typeof id === 'string' && AVAILABLE_COMPONENT_IDS.has(id))));
@@ -359,7 +360,7 @@ export default function App() {
 
   function changeCategory(nextCategory) {
     setCategory(nextCategory);
-    setVisibleLimit(12);
+    setVisibleLimit(24);
   }
 
   async function toggleSaved(id) {
@@ -478,6 +479,15 @@ export default function App() {
     const nextTheme = isDark ? 'light' : 'dark';
     setTheme(nextTheme);
     if (!saveLocalValue('marketTheme', nextTheme)) showToast('Could not save your theme preference.');
+  }
+
+  function loadStarter(starter) {
+    setPrompt(starter.prompt);
+    saveLocalValue(PROMPT_STORAGE_KEY, starter.prompt);
+    setMarkdown(starter.markdown);
+    setDraftBadge('Starter');
+    setDraftMeta(`${starter.category} · loaded from the starter library. Edit it before saving.`);
+    setSkillStatus({ message: `${starter.name} loaded into the editor. Adjust it, then save or download the file.`, state: 'success' });
   }
 
   function generateLocalDraft() {
@@ -753,7 +763,7 @@ export default function App() {
     setActiveTab('Recommended');
     setSortOrder('Recommended');
     setQuery('');
-    setVisibleLimit(12);
+    setVisibleLimit(24);
     setSortOpen(false);
   }
 
@@ -818,10 +828,10 @@ export default function App() {
             {catalogError ? <p className="cloud-status" data-state="error" role="status">{catalogError}</p> : null}
             <div className="catalog-top">
               <div className="tabs" role="group" aria-label="Filter components">
-                {['Recommended', 'Latest', 'Popular'].map((tab) => <button key={tab} className={`tab${activeTab === tab ? ' active' : ''}`} type="button" aria-pressed={activeTab === tab} onClick={() => { setActiveTab(tab); setSortOrder('Recommended'); setVisibleLimit(12); }}>{tab}</button>)}
+                {['Recommended', 'Latest', 'Popular'].map((tab) => <button key={tab} className={`tab${activeTab === tab ? ' active' : ''}`} type="button" aria-pressed={activeTab === tab} onClick={() => { setActiveTab(tab); setSortOrder('Recommended'); setVisibleLimit(24); }}>{tab}</button>)}
               </div>
               <div className="catalog-tools">
-                <label className="search-box"><Icon name="search" /><input ref={searchRef} type="search" aria-label="Search components" placeholder="Search components..." value={query} onChange={(event) => { setQuery(event.target.value); setVisibleLimit(12); }} /><kbd className="key">/</kbd></label>
+                <label className="search-box"><Icon name="search" /><input ref={searchRef} type="search" aria-label="Search components" placeholder="Search components..." value={query} onChange={(event) => { setQuery(event.target.value); setVisibleLimit(24); }} /><kbd className="key">/</kbd></label>
                 <div className="sort-wrap" ref={sortWrapRef}>
                   <button className="select-button" type="button" aria-haspopup="true" aria-expanded={sortOpen} onClick={() => setSortOpen((open) => !open)}><Icon name="sliders" /><span>{sortOrder === 'Recommended' ? 'Sort by' : sortOrder}</span><Icon name="chevron" /></button>
                   <div className={`sort-menu${sortOpen ? ' open' : ''}`} role="group" aria-label="Sort order" hidden={!sortOpen}>
@@ -832,7 +842,7 @@ export default function App() {
             </div>
             <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span><span>{backendStatus === 'ready' && !catalogError ? 'Shared catalog' : 'Sample catalog'}</span></div>
             {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} onDownload={downloadComponent} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
-            <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 6)}>Load more components</button> : null}</div>
+            <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 12)}>Load more components</button> : null}</div>
             <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices. Without an account, they stay in this browser.'}</p>
             <div className="catalog-imprint"><span className="imprint-lockup" role="img" aria-label="AlphaCN" /><span className="imprint-caption">Illustrative catalogue<br />Standalone HTML snapshots</span></div>
           </section>
@@ -844,6 +854,8 @@ export default function App() {
           <div className="skill-intro"><div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow once. Skill Studio drafts a portable <code>SKILL.md</code> with frontmatter, steps, and checks. Edit it here, then keep it on this device or in your account.</p></div><span className="skill-format">For SKILL.md-compatible agents</span></div>
           <div className="skill-layout">
             <section className="skill-builder" aria-label="Local and AI skill builder">
+              <div className="starter-head"><span>Starter library</span><small>{STARTER_SKILLS.length} ready-made skills · one click loads the prompt and the file</small></div>
+              <div className="starter-list">{STARTER_SKILLS.map((starter) => <button key={starter.id} className="starter" type="button" onClick={() => loadStarter(starter)}><b>{starter.name}</b><small>{starter.category}</small></button>)}</div>
               <label className="field-label" htmlFor="skillPrompt">What should your coding agent do?</label>
               <textarea id="skillPrompt" rows="5" maxLength="3000" placeholder="Example: Review React pull requests for accessibility. Check keyboard support, labels, focus states, and contrast, then report actionable findings." value={prompt} onChange={(event) => { setPrompt(event.target.value); saveLocalValue(PROMPT_STORAGE_KEY, event.target.value); }} />
               <div className="prompt-examples"><span>Try:</span>{PROMPT_EXAMPLES.map(([label, example]) => <button key={label} type="button" className="prompt-chip" onClick={() => { setPrompt(example); saveLocalValue(PROMPT_STORAGE_KEY, example); setSkillStatus({ message: 'Example prompt loaded. Edit it to fit your workflow.', state: '' }); }}>{label}</button>)}</div>

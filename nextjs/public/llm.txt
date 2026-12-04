@@ -12,7 +12,7 @@ When the user provides or selects a `SKILL.md`:
 4. Do not expose secrets or private data. Ask before destructive actions or actions that affect external services.
 5. Verify the result as far as the available tools allow and report limitations honestly.
 
-AlphaCN does not ship a free public collection of ready-made skills. Users create local starter drafts in Skill Studio, optionally generate a skill with the configured AI service, or save their own `SKILL.md` files to their private workspace. Creators can also publish a saved skill to the paid marketplace described below.
+Skill Studio includes a bundled starter library of 24 starter skills across 16 categories, loaded from the app's own files with no network request. A starter is a suggested workflow, not a verified or published package: adapt it to the project and check it before relying on it. Users can also create local starter drafts, generate a skill with the configured AI service, or save their own `SKILL.md` files to their private workspace. Creators can publish a saved skill to the paid marketplace described below.
 
 ## Paid skills over x402
 
@@ -81,13 +81,14 @@ To save or update a skill, call `PUT /api/skills` with the same bearer authoriza
 
 ## Create a skill
 
+- To start from a ready-made workflow, open Skill Studio's starter library and choose one of its 24 starters. It loads the prompt and Markdown into the editor locally, with no request.
 - For a local draft, use Skill Studio's **Create local draft** flow. It works without an account or network request; the user can edit and download the resulting `SKILL.md`.
 - AI generation is optional. `POST /api/generate-skill` requires an authenticated session, a 20–3,000 character prompt, and a server-configured `OPENAI_API_KEY`. Only send task details the user has chosen to provide. The endpoint returns Markdown; review it before use.
 - Do not claim a generated skill has been tested or run unless you actually verified it against a project.
 
 ## Catalog API
 
-`GET /api/catalog` returns sample component metadata. It does not return original component source code or install instructions. Use the catalog UI's **Download preview** action for a self-contained HTML snapshot of a preview; do not present that snapshot as a functional component package.
+`GET /api/catalog` returns metadata for 137 illustrative previews across 12 categories. It does not return original component source code or install instructions. Use the catalog UI's **Download preview** action for a self-contained HTML snapshot of a preview; do not present that snapshot as a functional component package.
 
 ## Account and API basics
 

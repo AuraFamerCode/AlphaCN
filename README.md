@@ -2,11 +2,11 @@
 
 AlphaCN is a component-pattern catalog and workspace for reusable coding-agent skills. The React and Vite frontend is served by Express. Email/password accounts and per-user workspace data are stored in SQLite through Prisma ORM.
 
-The catalog is a seeded collection of illustrative previews, not a public marketplace. Component source code, installation links, creator names, and engagement numbers are examples.
+The catalog is a seeded collection of illustrative previews, not a public component registry. Component source code, installation links, creator names, and engagement numbers are examples.
 
 ## Features
 
-- Browse, search, filter, and sort a shared sample component catalog.
+- Browse, search, filter, and sort a shared sample catalog of 137 previews across 12 categories.
 - Download standalone HTML snapshots of catalog previews for local viewing or adaptation.
 - Sign up and sign in with an email address and password.
 - Save favorites, reusable skills, and component ideas to a per-user workspace.
@@ -73,6 +73,7 @@ The server reads `.env.local` in development and reads environment variables dir
 | `X402_FACILITATOR_TOKEN` | Optional | Bearer token for a protected facilitator |
 | `X402_NETWORK` | Optional | CAIP-2 network; defaults to `eip155:11155111` (Ethereum Sepolia) |
 | `X402_ASSET` | Optional | USDC contract; defaults to the published address for the network |
+| `X402_ASSET_NAME` | Optional | EIP-712 token name when it is not `USDC` on the selected network |
 | `X402_ALLOW_LOCAL_SETTLEMENT` | Optional | `1` or `0`; local simulator defaults on outside production |
 
 Email addresses are login identifiers only. Email verification, password-reset email, and account recovery are not configured. Users who forget a password cannot reset it through the app. There is no hardcoded admin password.
@@ -93,9 +94,11 @@ Existing browser-only data is not silently moved into an account. Before signing
 
 ### Catalog and ideas
 
-Catalog data comes from the bundled sample catalog, and its content and statistics are illustrative. Choose **Download preview** on a card to save a self-contained HTML snapshot of the rendered preview. These are not original component implementations; source code and install links are not available. Use **Add a component** to save a private idea with its name and repository URL. Ideas are not published or submitted to a third party.
+Catalog data comes from the bundled sample catalog: 137 previews across 12 categories, and its content and statistics are illustrative. Choose **Download preview** on a card to save a self-contained HTML snapshot of the rendered preview. These are not original component implementations; source code and install links are not available. Use **Add a component** to save a private idea with its name and repository URL. Ideas are not published or submitted to a third party.
 
 ### Skill Studio
+
+The starter library holds 24 ready-made skills in 16 categories, from accessibility review to a Solana program check. It is bundled with the frontend, so choosing one loads its prompt and `SKILL.md` into the editor without a request; adjust it before saving.
 
 Choose **Create local draft** to turn a task description (20–3,000 characters) into a structured starter without sending the prompt anywhere. Edit the Markdown, then save it locally or to the signed-in account, or download it as `SKILL.md`.
 
@@ -138,7 +141,7 @@ The Express server exposes:
 | --- | --- |
 | `GET /api/health` | Health and Prisma/SQLite status |
 | `GET /api/config` | Account mode and whether an admin is configured |
-| `GET /api/catalog` | Bundled sample catalog |
+| `GET /api/catalog` | Bundled sample catalog: 137 previews across 12 categories |
 | `POST /api/auth/signup` | Create an email/password account and session |
 | `POST /api/auth/signin` | Sign in and create a session |
 | `GET /api/auth/session` | Validate the current bearer token |
@@ -232,6 +235,7 @@ The application requires a server runtime; it is not a static-only deployment. S
 │   ├── Marketplace.jsx                 Skill marketplace, x402 purchase details, creator studio
 │   ├── backend.js                      Local email/password auth, API, and WebSocket client
 │   ├── catalog-data.json               Bundled illustrative catalog and filters
+│   ├── starter-skills.json             24 ready-made Skill Studio starters
 │   ├── catalog.js                      Catalog exports
 │   ├── local-data.mjs                  Backup validation and merge behavior
 │   ├── Preview.jsx                     Icons and component-preview miniatures

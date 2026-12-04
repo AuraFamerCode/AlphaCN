@@ -1,0 +1,194 @@
+[
+  {
+    "id": "react-accessibility-review",
+    "name": "React accessibility review",
+    "category": "Accessibility",
+    "description": "Review a React pull request for keyboard, labelling, and contrast defects.",
+    "prompt": "React accessibility review: Review a React pull request for keyboard, labelling, and contrast defects. Follow these steps: Read the diff and list every new interactive element. Check each control is reachable and operable from the keyboard alone. Confirm every input has a programmatic label, not just a placeholder. Check focus visibility against the surrounding surface. Report findings by file and line, ordered by severity. Then confirm: Keyboard-only pass over the changed screens. Contrast ratios measured for changed text and borders.",
+    "markdown": "---\nname: react-accessibility-review\ndescription: Review a React pull request for keyboard, labelling, and contrast defects.\n---\n\n# React accessibility review\n\nUse when a pull request touches interactive markup or a form.\n\n## Steps\n\n1. Read the diff and list every new interactive element.\n2. Check each control is reachable and operable from the keyboard alone.\n3. Confirm every input has a programmatic label, not just a placeholder.\n4. Check focus visibility against the surrounding surface.\n5. Report findings by file and line, ordered by severity.\n\n## Checks\n\n- Keyboard-only pass over the changed screens.\n- Contrast ratios measured for changed text and borders.\n"
+  },
+  {
+    "id": "component-api-audit",
+    "name": "Component API audit",
+    "category": "Design systems",
+    "description": "Audit a component's props for redundant, ambiguous, or conflicting names.",
+    "prompt": "Component API audit: Audit a component's props for redundant, ambiguous, or conflicting names. Follow these steps: List every prop with its type and default. Flag pairs that overlap, such as size and scale. Check booleans that encode three states. Propose the smallest rename set that keeps call sites readable. Report the migration cost for each rename. Then confirm: Every prop has one meaning across the codebase. No call site passes both props from a flagged pair.",
+    "markdown": "---\nname: component-api-audit\ndescription: Audit a component's props for redundant, ambiguous, or conflicting names.\n---\n\n# Component API audit\n\nUse when a shared component gains props or a new variant.\n\n## Steps\n\n1. List every prop with its type and default.\n2. Flag pairs that overlap, such as size and scale.\n3. Check booleans that encode three states.\n4. Propose the smallest rename set that keeps call sites readable.\n5. Report the migration cost for each rename.\n\n## Checks\n\n- Every prop has one meaning across the codebase.\n- No call site passes both props from a flagged pair.\n"
+  },
+  {
+    "id": "missing-states-check",
+    "name": "Missing states check",
+    "category": "UI review",
+    "description": "Find components that lack loading, empty, error, or disabled states.",
+    "prompt": "Missing states check: Find components that lack loading, empty, error, or disabled states. Follow these steps: Enumerate the data-dependent regions on the screen. Name the state each region shows while loading. Name the state shown when the response is empty. Name the state shown when the request fails. Add the missing states and keep the layout from shifting. Then confirm: Slow, empty, and failed responses each render something intentional. No layout shift between states.",
+    "markdown": "---\nname: missing-states-check\ndescription: Find components that lack loading, empty, error, or disabled states.\n---\n\n# Missing states check\n\nUse when a screen ships without a visible state for slow or failed data.\n\n## Steps\n\n1. Enumerate the data-dependent regions on the screen.\n2. Name the state each region shows while loading.\n3. Name the state shown when the response is empty.\n4. Name the state shown when the request fails.\n5. Add the missing states and keep the layout from shifting.\n\n## Checks\n\n- Slow, empty, and failed responses each render something intentional.\n- No layout shift between states.\n"
+  },
+  {
+    "id": "responsive-breakpoints",
+    "name": "Responsive breakpoints",
+    "category": "UI review",
+    "description": "Check a layout at phone, tablet, and desktop widths without gaps.",
+    "prompt": "Responsive breakpoints: Check a layout at phone, tablet, and desktop widths without gaps. Follow these steps: List the breakpoints the project already uses. Check the layout at each width, including 320px. Find content that overflows or hides without a cue. Check sticky headers against small viewports. Report the first width where each defect appears. Then confirm: No horizontal scrolling at 320px. Every hidden item has another way to reach it.",
+    "markdown": "---\nname: responsive-breakpoints\ndescription: Check a layout at phone, tablet, and desktop widths without gaps.\n---\n\n# Responsive breakpoints\n\nUse when a layout is added or a grid changes.\n\n## Steps\n\n1. List the breakpoints the project already uses.\n2. Check the layout at each width, including 320px.\n3. Find content that overflows or hides without a cue.\n4. Check sticky headers against small viewports.\n5. Report the first width where each defect appears.\n\n## Checks\n\n- No horizontal scrolling at 320px.\n- Every hidden item has another way to reach it.\n"
+  },
+  {
+    "id": "form-validation-review",
+    "name": "Form validation review",
+    "category": "Forms",
+    "description": "Review form validation for timing, wording, and recovery.",
+    "prompt": "Form validation review: Review form validation for timing, wording, and recovery. Follow these steps: Check when errors appear: on blur, on submit, or while typing. Confirm the message says how to fix the field, not just that it failed. Check the server error lands next to the right field. Confirm a failed submit keeps every entered value. Check the success state clears the form once. Then confirm: No error appears before the field is touched. A rejected submit never clears the form.",
+    "markdown": "---\nname: form-validation-review\ndescription: Review form validation for timing, wording, and recovery.\n---\n\n# Form validation review\n\nUse when a form gains fields or server-side rules.\n\n## Steps\n\n1. Check when errors appear: on blur, on submit, or while typing.\n2. Confirm the message says how to fix the field, not just that it failed.\n3. Check the server error lands next to the right field.\n4. Confirm a failed submit keeps every entered value.\n5. Check the success state clears the form once.\n\n## Checks\n\n- No error appears before the field is touched.\n- A rejected submit never clears the form.\n"
+  },
+  {
+    "id": "empty-state-pass",
+    "name": "Empty state pass",
+    "category": "UI review",
+    "description": "Write and check first-run and zero-result states.",
+    "prompt": "Empty state pass: Write and check first-run and zero-result states. Follow these steps: Write the zero-result state for an active filter. Write the first-run state with no data at all. Give each state one primary action. Check the state does not blame the user. Check the search field stays available. Then confirm: Every empty state names the next action. Clearing filters restores the unfiltered list.",
+    "markdown": "---\nname: empty-state-pass\ndescription: Write and check first-run and zero-result states.\n---\n\n# Empty state pass\n\nUse when a list, table, or search can return nothing.\n\n## Steps\n\n1. Write the zero-result state for an active filter.\n2. Write the first-run state with no data at all.\n3. Give each state one primary action.\n4. Check the state does not blame the user.\n5. Check the search field stays available.\n\n## Checks\n\n- Every empty state names the next action.\n- Clearing filters restores the unfiltered list.\n"
+  },
+  {
+    "id": "dark-mode-audit",
+    "name": "Dark mode audit",
+    "category": "Themes",
+    "description": "Audit a screen in dark mode for contrast, elevation, and colour drift.",
+    "prompt": "Dark mode audit: Audit a screen in dark mode for contrast, elevation, and colour drift. Follow these steps: List every hardcoded colour in the changed files. Check text and border contrast against dark surfaces. Check shadows still read as elevation on dark paper. Check images and illustrations for a light plate behind them. Report each colour that should come from a token. Then confirm: No raw hex values remain in the changed components. Every text pair meets contrast in both themes.",
+    "markdown": "---\nname: dark-mode-audit\ndescription: Audit a screen in dark mode for contrast, elevation, and colour drift.\n---\n\n# Dark mode audit\n\nUse when a theme adds dark values or a component hardcodes colour.\n\n## Steps\n\n1. List every hardcoded colour in the changed files.\n2. Check text and border contrast against dark surfaces.\n3. Check shadows still read as elevation on dark paper.\n4. Check images and illustrations for a light plate behind them.\n5. Report each colour that should come from a token.\n\n## Checks\n\n- No raw hex values remain in the changed components.\n- Every text pair meets contrast in both themes.\n"
+  },
+  {
+    "id": "token-consistency-check",
+    "name": "Token consistency check",
+    "category": "Design systems",
+    "description": "Find spacing, radius, and colour values that bypass the design tokens.",
+    "prompt": "Token consistency check: Find spacing, radius, and colour values that bypass the design tokens. Follow these steps: Collect the raw values used in the changed CSS. Map each value to the nearest existing token. Flag values that appear once and match nothing. Replace the easy matches and list the rest. Report the token that is missing rather than adding another value. Then confirm: No new one-off values without a stated reason. Repeated values come from a single token.",
+    "markdown": "---\nname: token-consistency-check\ndescription: Find spacing, radius, and colour values that bypass the design tokens.\n---\n\n# Token consistency check\n\nUse when a stylesheet grows past its first screen.\n\n## Steps\n\n1. Collect the raw values used in the changed CSS.\n2. Map each value to the nearest existing token.\n3. Flag values that appear once and match nothing.\n4. Replace the easy matches and list the rest.\n5. Report the token that is missing rather than adding another value.\n\n## Checks\n\n- No new one-off values without a stated reason.\n- Repeated values come from a single token.\n"
+  },
+  {
+    "id": "pr-summary-writer",
+    "name": "Pull request summary writer",
+    "category": "Workflow",
+    "description": "Write a pull request description a reviewer can act on.",
+    "prompt": "Pull request summary writer: Write a pull request description a reviewer can act on. Follow these steps: Read the commits and the diff stat, not only the last commit. State what changed and why in two sentences. List the parts by area, naming the files that matter. List what was checked and what could not run. Keep the summary free of praise and of tool attribution. Then confirm: A reviewer knows where to start from the summary alone. Anything unchecked is named, not implied.",
+    "markdown": "---\nname: pr-summary-writer\ndescription: Write a pull request description a reviewer can act on.\n---\n\n# Pull request summary writer\n\nUse when a branch is ready for review.\n\n## Steps\n\n1. Read the commits and the diff stat, not only the last commit.\n2. State what changed and why in two sentences.\n3. List the parts by area, naming the files that matter.\n4. List what was checked and what could not run.\n5. Keep the summary free of praise and of tool attribution.\n\n## Checks\n\n- A reviewer knows where to start from the summary alone.\n- Anything unchecked is named, not implied.\n"
+  },
+  {
+    "id": "changelog-drafter",
+    "name": "Changelog drafter",
+    "category": "Release",
+    "description": "Draft a changelog entry from merged work.",
+    "prompt": "Changelog drafter: Draft a changelog entry from merged work. Follow these steps: Collect the merged pull requests since the last tag. Drop internal refactors that change nothing visible. Group the rest into added, changed, and fixed. Write each line from the user's side of the change. Keep the newest release at the top. Then confirm: Every line names a visible change. No line reads as an internal ticket title.",
+    "markdown": "---\nname: changelog-drafter\ndescription: Draft a changelog entry from merged work.\n---\n\n# Changelog drafter\n\nUse when a release is being cut.\n\n## Steps\n\n1. Collect the merged pull requests since the last tag.\n2. Drop internal refactors that change nothing visible.\n3. Group the rest into added, changed, and fixed.\n4. Write each line from the user's side of the change.\n5. Keep the newest release at the top.\n\n## Checks\n\n- Every line names a visible change.\n- No line reads as an internal ticket title.\n"
+  },
+  {
+    "id": "migration-planner",
+    "name": "Migration planner",
+    "category": "Database",
+    "description": "Plan a schema migration that stays reversible.",
+    "prompt": "Migration planner: Plan a schema migration that stays reversible. Follow these steps: Write the forward migration and its rollback. Check the migration runs on a copy of production data. Check old code still runs against the new schema. Plan the backfill separately from the schema change. State the point where the old column can be dropped. Then confirm: Deploy and rollback both complete without a manual step. The backfill is safe to stop and restart.",
+    "markdown": "---\nname: migration-planner\ndescription: Plan a schema migration that stays reversible.\n---\n\n# Migration planner\n\nUse when a table or column changes shape.\n\n## Steps\n\n1. Write the forward migration and its rollback.\n2. Check the migration runs on a copy of production data.\n3. Check old code still runs against the new schema.\n4. Plan the backfill separately from the schema change.\n5. State the point where the old column can be dropped.\n\n## Checks\n\n- Deploy and rollback both complete without a manual step.\n- The backfill is safe to stop and restart.\n"
+  },
+  {
+    "id": "schema-review",
+    "name": "Schema review",
+    "category": "Database",
+    "description": "Review a data model for missing constraints and unclear names.",
+    "prompt": "Schema review: Review a data model for missing constraints and unclear names. Follow these steps: Check each relation has the constraint that enforces it. Flag columns that store two meanings. Check timestamps are set by the database, not the caller. Check deletes state what happens to children. Report each change with its migration cost. Then confirm: No orphan rows are possible through the API. Every column name reads the same way in code and in queries.",
+    "markdown": "---\nname: schema-review\ndescription: Review a data model for missing constraints and unclear names.\n---\n\n# Schema review\n\nUse when a table is added or a relation changes.\n\n## Steps\n\n1. Check each relation has the constraint that enforces it.\n2. Flag columns that store two meanings.\n3. Check timestamps are set by the database, not the caller.\n4. Check deletes state what happens to children.\n5. Report each change with its migration cost.\n\n## Checks\n\n- No orphan rows are possible through the API.\n- Every column name reads the same way in code and in queries.\n"
+  },
+  {
+    "id": "api-contract-review",
+    "name": "API contract review",
+    "category": "API",
+    "description": "Review an endpoint's contract for breaking changes.",
+    "prompt": "API contract review: Review an endpoint's contract for breaking changes. Follow these steps: Diff the request and response shapes. Mark each change as additive or breaking. Check the error shape matches the rest of the API. Check status codes follow the existing pattern. Note the client change each breaking edit requires. Then confirm: No field silently changes meaning. Every error carries a stable code and a readable message.",
+    "markdown": "---\nname: api-contract-review\ndescription: Review an endpoint's contract for breaking changes.\n---\n\n# API contract review\n\nUse when a handler gains, removes, or renames a field.\n\n## Steps\n\n1. Diff the request and response shapes.\n2. Mark each change as additive or breaking.\n3. Check the error shape matches the rest of the API.\n4. Check status codes follow the existing pattern.\n5. Note the client change each breaking edit requires.\n\n## Checks\n\n- No field silently changes meaning.\n- Every error carries a stable code and a readable message.\n"
+  },
+  {
+    "id": "error-handling-audit",
+    "name": "Error handling audit",
+    "category": "Reliability",
+    "description": "Audit error paths for leaks and dead ends.",
+    "prompt": "Error handling audit: Audit error paths for leaks and dead ends. Follow these steps: List every throw and catch on the changed path. Check user-facing errors hide stack traces and queries. Check retries are bounded and safe to repeat. Check the failure is logged with enough context to debug. Check the client can recover without a reload. Then confirm: No internal detail reaches the response body. Every failure has a stated user action.",
+    "markdown": "---\nname: error-handling-audit\ndescription: Audit error paths for leaks and dead ends.\n---\n\n# Error handling audit\n\nUse when a new endpoint or job is added.\n\n## Steps\n\n1. List every throw and catch on the changed path.\n2. Check user-facing errors hide stack traces and queries.\n3. Check retries are bounded and safe to repeat.\n4. Check the failure is logged with enough context to debug.\n5. Check the client can recover without a reload.\n\n## Checks\n\n- No internal detail reaches the response body.\n- Every failure has a stated user action.\n"
+  },
+  {
+    "id": "test-gap-finder",
+    "name": "Test gap finder",
+    "category": "Testing",
+    "description": "Find the behaviour a change adds without a test.",
+    "prompt": "Test gap finder: Find the behaviour a change adds without a test. Follow these steps: List the behaviours the diff introduces. Map each to an existing test. Name the untested ones and the case that would fail. Write the smallest test that fails before the change. Report tests that assert nothing. Then confirm: Every new branch has a failing-before test. No test passes because it asserts nothing.",
+    "markdown": "---\nname: test-gap-finder\ndescription: Find the behaviour a change adds without a test.\n---\n\n# Test gap finder\n\nUse when a pull request adds a branch or a validation rule.\n\n## Steps\n\n1. List the behaviours the diff introduces.\n2. Map each to an existing test.\n3. Name the untested ones and the case that would fail.\n4. Write the smallest test that fails before the change.\n5. Report tests that assert nothing.\n\n## Checks\n\n- Every new branch has a failing-before test.\n- No test passes because it asserts nothing.\n"
+  },
+  {
+    "id": "flaky-test-triage",
+    "name": "Flaky test triage",
+    "category": "Testing",
+    "description": "Diagnose a test that fails intermittently.",
+    "prompt": "Flaky test triage: Diagnose a test that fails intermittently. Follow these steps: Run the test alone, then with the full suite. Check for shared state between tests. Check for time, ordering, and network assumptions. Fix the cause rather than adding a retry. Report the failure rate before and after. Then confirm: The test passes alone and in the suite. No retry hides the failure.",
+    "markdown": "---\nname: flaky-test-triage\ndescription: Diagnose a test that fails intermittently.\n---\n\n# Flaky test triage\n\nUse when a suite fails without a code change.\n\n## Steps\n\n1. Run the test alone, then with the full suite.\n2. Check for shared state between tests.\n3. Check for time, ordering, and network assumptions.\n4. Fix the cause rather than adding a retry.\n5. Report the failure rate before and after.\n\n## Checks\n\n- The test passes alone and in the suite.\n- No retry hides the failure.\n"
+  },
+  {
+    "id": "performance-budget-check",
+    "name": "Performance budget check",
+    "category": "Performance",
+    "description": "Check a page against a performance budget.",
+    "prompt": "Performance budget check: Check a page against a performance budget. Follow these steps: Record the budget: bundle size, request count, largest paint. Measure before and after on the same connection. Find the largest contributor to each budget. Propose one change that moves the number most. Report what stayed over budget. Then confirm: Each number is measured, not estimated. No regression is left without a named owner.",
+    "markdown": "---\nname: performance-budget-check\ndescription: Check a page against a performance budget.\n---\n\n# Performance budget check\n\nUse when a screen adds data, an image, or a dependency.\n\n## Steps\n\n1. Record the budget: bundle size, request count, largest paint.\n2. Measure before and after on the same connection.\n3. Find the largest contributor to each budget.\n4. Propose one change that moves the number most.\n5. Report what stayed over budget.\n\n## Checks\n\n- Each number is measured, not estimated.\n- No regression is left without a named owner.\n"
+  },
+  {
+    "id": "bundle-size-review",
+    "name": "Bundle size review",
+    "category": "Performance",
+    "description": "Review a dependency for what it adds to the bundle.",
+    "prompt": "Bundle size review: Review a dependency for what it adds to the bundle. Follow these steps: Check the package size for the imports actually used. Check whether a smaller package covers the same need. Check tree shaking survives the import style. Move heavy modules behind a dynamic import. Report the size before and after. Then confirm: The addition is justified by a measured saving. Nothing heavy loads on first paint.",
+    "markdown": "---\nname: bundle-size-review\ndescription: Review a dependency for what it adds to the bundle.\n---\n\n# Bundle size review\n\nUse when a package is added or upgraded.\n\n## Steps\n\n1. Check the package size for the imports actually used.\n2. Check whether a smaller package covers the same need.\n3. Check tree shaking survives the import style.\n4. Move heavy modules behind a dynamic import.\n5. Report the size before and after.\n\n## Checks\n\n- The addition is justified by a measured saving.\n- Nothing heavy loads on first paint.\n"
+  },
+  {
+    "id": "security-review-checklist",
+    "name": "Security review checklist",
+    "category": "Security",
+    "description": "Review a change for injection, access, and secret handling.",
+    "prompt": "Security review checklist: Review a change for injection, access, and secret handling. Follow these steps: Check every record read is scoped to the current user. Check input reaches queries as parameters, never as text. Check secrets stay out of the client bundle and logs. Check errors do not confirm whether a record exists. Report each finding with its exploit path. Then confirm: No endpoint trusts an id from the request alone. No secret appears in the built output.",
+    "markdown": "---\nname: security-review-checklist\ndescription: Review a change for injection, access, and secret handling.\n---\n\n# Security review checklist\n\nUse when a handler takes user input or reads a record by id.\n\n## Steps\n\n1. Check every record read is scoped to the current user.\n2. Check input reaches queries as parameters, never as text.\n3. Check secrets stay out of the client bundle and logs.\n4. Check errors do not confirm whether a record exists.\n5. Report each finding with its exploit path.\n\n## Checks\n\n- No endpoint trusts an id from the request alone.\n- No secret appears in the built output.\n"
+  },
+  {
+    "id": "dependency-upgrade-plan",
+    "name": "Dependency upgrade plan",
+    "category": "Maintenance",
+    "description": "Plan a dependency upgrade without breaking the build.",
+    "prompt": "Dependency upgrade plan: Plan a dependency upgrade without breaking the build. Follow these steps: Read the release notes across the whole range. List the breaking changes that affect this code. Upgrade the smallest set first and run the suite. Keep the lockfile change reviewable. Report what remains on the old range. Then confirm: Every upgrade is followed by a test run. Remaining pins are named with a reason.",
+    "markdown": "---\nname: dependency-upgrade-plan\ndescription: Plan a dependency upgrade without breaking the build.\n---\n\n# Dependency upgrade plan\n\nUse when a package is behind a security fix.\n\n## Steps\n\n1. Read the release notes across the whole range.\n2. List the breaking changes that affect this code.\n3. Upgrade the smallest set first and run the suite.\n4. Keep the lockfile change reviewable.\n5. Report what remains on the old range.\n\n## Checks\n\n- Every upgrade is followed by a test run.\n- Remaining pins are named with a reason.\n"
+  },
+  {
+    "id": "release-checklist",
+    "name": "Release checklist",
+    "category": "Release",
+    "description": "Run the checks a release needs before it ships.",
+    "prompt": "Release checklist: Run the checks a release needs before it ships. Follow these steps: Confirm the tests and the build pass on the release commit. Confirm the changelog names the release. Confirm environments have every new key. Confirm the rollback path is known and works. Watch the first deploy before closing the release. Then confirm: No step is marked done without evidence. The rollback was rehearsed, not assumed.",
+    "markdown": "---\nname: release-checklist\ndescription: Run the checks a release needs before it ships.\n---\n\n# Release checklist\n\nUse when a build is going out.\n\n## Steps\n\n1. Confirm the tests and the build pass on the release commit.\n2. Confirm the changelog names the release.\n3. Confirm environments have every new key.\n4. Confirm the rollback path is known and works.\n5. Watch the first deploy before closing the release.\n\n## Checks\n\n- No step is marked done without evidence.\n- The rollback was rehearsed, not assumed.\n"
+  },
+  {
+    "id": "incident-postmortem",
+    "name": "Incident postmortem",
+    "category": "Reliability",
+    "description": "Write a blameless postmortem from the incident timeline.",
+    "prompt": "Incident postmortem: Write a blameless postmortem from the incident timeline. Follow these steps: Build the timeline from logs and deploys, not memory. State the user impact with numbers and duration. Name the contributing causes, not a single culprit. Write actions with owners and dates. Keep blame out of the wording. Then confirm: Every action has an owner and a date. The timeline matches the logs.",
+    "markdown": "---\nname: incident-postmortem\ndescription: Write a blameless postmortem from the incident timeline.\n---\n\n# Incident postmortem\n\nUse when an outage ends.\n\n## Steps\n\n1. Build the timeline from logs and deploys, not memory.\n2. State the user impact with numbers and duration.\n3. Name the contributing causes, not a single culprit.\n4. Write actions with owners and dates.\n5. Keep blame out of the wording.\n\n## Checks\n\n- Every action has an owner and a date.\n- The timeline matches the logs.\n"
+  },
+  {
+    "id": "docs-drift-check",
+    "name": "Docs drift check",
+    "category": "Docs",
+    "description": "Find documentation that no longer matches the code.",
+    "prompt": "Docs drift check: Find documentation that no longer matches the code. Follow these steps: List the commands and options the docs name. Run each command as written. Check the described shape against the real response. Fix the drift or remove the claim. Report anything that could not be verified. Then confirm: Every command in the docs runs as written. Nothing in the docs is left unverified silently.",
+    "markdown": "---\nname: docs-drift-check\ndescription: Find documentation that no longer matches the code.\n---\n\n# Docs drift check\n\nUse when an API, a script, or a setup step changes.\n\n## Steps\n\n1. List the commands and options the docs name.\n2. Run each command as written.\n3. Check the described shape against the real response.\n4. Fix the drift or remove the claim.\n5. Report anything that could not be verified.\n\n## Checks\n\n- Every command in the docs runs as written.\n- Nothing in the docs is left unverified silently.\n"
+  },
+  {
+    "id": "solana-program-review",
+    "name": "Solana program review",
+    "category": "Solana",
+    "description": "Review an Anchor program for account and signer checks.",
+    "prompt": "Solana program review: Review an Anchor program for account and signer checks. Follow these steps: Check every account is constrained in the context struct. Check signers are required where authority is assumed. Check PDAs derive from the expected seeds and program id. Check arithmetic cannot overflow and CPIs are authorised. Report only findings you can point at in the code. Then confirm: No authority check relies on the client alone. Every unchecked account is named as a finding.",
+    "markdown": "---\nname: solana-program-review\ndescription: Review an Anchor program for account and signer checks.\n---\n\n# Solana program review\n\nUse when a program instruction takes accounts from the client.\n\n## Steps\n\n1. Check every account is constrained in the context struct.\n2. Check signers are required where authority is assumed.\n3. Check PDAs derive from the expected seeds and program id.\n4. Check arithmetic cannot overflow and CPIs are authorised.\n5. Report only findings you can point at in the code.\n\n## Checks\n\n- No authority check relies on the client alone.\n- Every unchecked account is named as a finding.\n"
+  }
+]

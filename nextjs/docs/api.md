@@ -1,6 +1,6 @@
 # AlphaCN HTTP and WebSocket API
 
-The API is served from the same origin as the React application. Examples below use `http://localhost:5178`; replace it with the deployed origin as appropriate. API responses are not cached.
+Both servers expose the same API from the origin that serves the React application: the Express app runs on `http://localhost:5178` and the Next.js export on `http://localhost:3000`. Examples below use `http://localhost:5178`; replace it with the origin you are calling. API responses are not cached.
 
 Except for the public routes listed below, requests require:
 
@@ -22,7 +22,7 @@ Returns server health and the storage type:
 
 ### `GET /api/config`
 
-Returns the authentication mode, whether an admin password is configured, the supported roles, and the payment configuration. It does not expose the password or other credentials:
+Returns the authentication mode, whether an administrator account is configured, the supported roles, and the payment configuration. It does not expose the password or other credentials:
 
 ```json
 {
@@ -42,11 +42,11 @@ Returns the authentication mode, whether an admin password is configured, the su
 }
 ```
 
-`payments.mode` is `facilitator`, `local`, or `disabled`. Only `facilitator` verifies signatures and moves funds. The default network is Ethereum Sepolia (`eip155:11155111`); Base (`eip155:8453`), Base Sepolia (`eip155:84532`), and Ethereum mainnet (`eip155:1`) are also registered.
+`payments.mode` is `facilitator`, `local`, or `disabled`. Only `facilitator` verifies signatures and moves funds. The default network is Ethereum Sepolia (`eip155:11155111`); Base (`eip155:8453`), Base Sepolia (`eip155:84532`), and Ethereum mainnet (`eip155:1`) are also registered. `payments.assetName` is the EIP-712 domain name for the selected USDC contract, taken from `X402_ASSET_NAME` when a network needs a different name.
 
 ### `GET /api/catalog`
 
-Returns the bundled sample catalog as `{ "components": [...] }`.
+Returns the bundled sample catalog as `{ "components": [...] }`: 137 illustrative previews across 12 categories. It returns preview metadata only, never component source code or install instructions. The Skill Studio starter library is bundled with the frontend and has no API route.
 
 ### `POST /api/auth/signup`
 
@@ -68,7 +68,7 @@ Success (`200`):
     "user": {
       "id": "<uuid>",
       "email": "person@example.com",
-      "role": "user",
+      "role": "buyer",
       "createdAt": "<ISO-8601 timestamp>"
     }
   }
@@ -100,7 +100,7 @@ Requires an authenticated administrator. Non-admin users receive `403`; requests
 ```json
 {
   "generatedAt": "<ISO-8601 timestamp>",
-  "catalogComponents": 24,
+  "catalogComponents": 137,
   "totals": {
     "users": 3,
     "activeSessions": 2,
@@ -117,7 +117,7 @@ Requires an authenticated administrator. Non-admin users receive `403`; requests
     {
       "id": "<uuid>",
       "email": "person@example.com",
-      "role": "user",
+      "role": "buyer",
       "createdAt": "<ISO-8601 timestamp>",
       "favoriteCount": 2,
       "skillCount": 1,
@@ -257,7 +257,7 @@ Returns published listings and the payment configuration:
 }
 ```
 
-`?q=<text>` filters by name, summary, creator, or category. Skill Markdown is never included.
+`?q=<text>` filters by name, summary, creator, or category. `salesCount` counts recorded purchases, and skill Markdown is never included.
 
 ### `GET /api/marketplace/:slug`
 
@@ -362,7 +362,7 @@ Requires authentication and `OPENAI_API_KEY`. Body:
 { "prompt": "Describe the reusable workflow in at least 20 characters." }
 ```
 
-The prompt must contain 20–3,000 characters. Success (`200`) returns `{ "markdown": "..." }`. Missing provider configuration returns `503`; invalid prompts return `400`; provider or network failures return a suitable `502`, `504`, or `429` error. This endpoint applies an in-memory limit of five requests per IP per minute.
+The prompt must contain 20–3,000 characters. Success (`200`) returns `{ "markdown": "..." }`. The 24 ready-made starters in Skill Studio are bundled with the frontend (`src/starter-skills.json`, `nextjs/components/starter-skills.json`); choosing one loads its prompt and Markdown into the editor without a request. Missing provider configuration returns `503`; invalid prompts return `400`; provider or network failures return a suitable `502`, `504`, or `429` error. This endpoint applies an in-memory limit of five requests per IP per minute.
 
 ## WebSocket: `/ws`
 

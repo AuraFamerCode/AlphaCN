@@ -9,6 +9,7 @@ For the same picture as one page, open the **architecture diagram** at `/archite
 ```text
 Browser
   ├─ React UI (src/App.jsx, src/Marketplace.jsx)
+  ├─ Bundled catalog and starter library (src/catalog-data.json, src/starter-skills.json)
   ├─ REST and auth client (src/backend.js)
   └─ WebSocket client (/ws)
           │ same origin
@@ -24,7 +25,7 @@ Node.js process (server.js)
 
 `server.js` loads `.env.local`, applies pending Prisma migrations, initializes the SQLite-backed store, creates the Express app, and attaches the WebSocket server to the same HTTP server. Development serves Vite middleware from that process. Production serves the built `dist/` frontend from Express. Both transports use the same origin and database.
 
-The shared sample catalog lives in `src/catalog-data.json`; both the frontend and Express API use it. It is illustrative catalog data, not a live public marketplace.
+The shared sample catalog lives in `src/catalog-data.json`: 137 illustrative previews across 12 categories, used by the frontend and the Express API. It is illustrative catalog data, not a live public marketplace. The Skill Studio starter library is a separate client-side bundle, `src/starter-skills.json`, holding 24 starter skills; the client loads a starter's prompt and Markdown without a network request.
 
 ## Request and account flow
 
@@ -53,6 +54,10 @@ Creators publish a saved skill through `Listing`: a public slug, display metadat
 The server never holds funds: `payTo` is the creator's payout address, or `X402_PAY_TO` when the listing has none.
 
 The browser-readable token is available to JavaScript on the same origin. Protect the site against script injection and serve it over HTTPS outside local development. Email verification and password-reset delivery are not configured.
+
+## Next.js export
+
+`nextjs/` is the same application on Next.js 15's App Router, beside this one. `components/App.jsx` is a client component rendered by `app/page.jsx`; each Express route has an App Router handler under `app/api/**/route.js` wrapped by `lib/api.js` (`withUser`, `withRole`); and the custom `nextjs/server.js` runs the Prisma migration bootstrap, attaches the same WebSocket server, then hands HTTP to Next. The UI, catalog, starter library, server modules, migrations, and x402 protocol are shared copies rather than imports from this app, so change both when behavior changes. See [the Next.js README](../nextjs/README.md) for commands, routes, and deployment.
 
 ## Prisma and SQLite
 
@@ -90,6 +95,7 @@ The local draft builder runs in the browser and does not send its prompt to a se
 - `createStore({ filePath, adminEmail, adminPassword })` accepts an isolated SQLite file for tests.
 - `migrateDatabase(databaseUrl)` applies the checked-in Prisma migrations before the store connects.
 - `npm test` exercises validation, authentication, legacy JSON import, per-user workspace isolation, session persistence, authenticated WebSocket event delivery, role gating, and the full x402 challenge → settle → entitlement flow.
+- `cd nextjs && npm run build && npm test` repeats the portable checks and adds an integration test against the production Next.js server, including WebSocket delivery.
 - `npm run build` verifies the frontend bundle.
 
 When introducing another persistence backend, preserve the store's per-user ownership behavior and response shapes, then add integration tests for ownership and realtime delivery. If deploying multiple server instances, replace both the JSON persistence and the process-local event emitter with shared, durable services.

@@ -2,7 +2,7 @@
 
 This folder is the same AlphaCN application rebuilt on **Next.js 15 (App Router)**: the React catalog UI is a client component, the Express API became App Router route handlers, and a small custom `server.js` keeps the authenticated WebSocket endpoint and the Prisma bootstrap next to Next.
 
-The Express/Vite app at the repository root is unchanged and still runs; both share the same Prisma schema, SQLite database layout, HTTP routes, and x402 payment protocol.
+The Express/Vite app at the repository root is unchanged and still runs; both share the same Prisma schema, SQLite database layout, HTTP routes, and x402 payment protocol. This export also ships the same 137-preview catalog, the 24-skill starter library, the three account roles, and the marketplace.
 
 ## What changed from Express
 
@@ -49,10 +49,13 @@ OPENAI_API_KEY=your-openai-api-key
 X402_PAY_TO=0x-your-usdc-payout-address
 # Optional; x402 facilitator that verifies and settles real payments
 X402_FACILITATOR_URL=https://your-facilitator.example.com
-# Optional x402 network, payee asset, and local settlement toggle
+# Optional x402 network, payee asset, asset name, and local settlement toggle
 X402_NETWORK=eip155:11155111
 X402_ASSET=0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238
+X402_ASSET_NAME=USDC
 X402_ALLOW_LOCAL_SETTLEMENT=1
+# Optional; absolute origin used for social preview metadata
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
 The admin account is created or promoted when the server starts with `ADMIN_PASSWORD` set. Its default email is `admin@alphacn.local`; `ADMIN_EMAIL` overrides it, and changing `ADMIN_PASSWORD` updates the seeded password at the next start. There is no hardcoded admin password.
@@ -102,7 +105,7 @@ The HTTP API is unchanged, so [docs/api.md](docs/api.md) documents it for both s
 ```text
 app/api/health/route.js                     GET   health and Prisma/SQLite status
 app/api/config/route.js                     GET   auth, roles, and payment configuration
-app/api/catalog/route.js                    GET   bundled sample catalog
+app/api/catalog/route.js                    GET   137 bundled catalog previews
 app/api/auth/{signup,signin,session,signout}  POST/GET  accounts and sessions
 app/api/admin/users/route.js                GET   public account fields; admin only
 app/api/admin/users/[id]/role/route.js       PATCH assign a role; admin only
@@ -174,6 +177,7 @@ The application requires a server runtime; it is not a static export. SQLite dat
 │   ├── Marketplace.jsx                   Skill listings, x402 challenge details, creator studio
 │   ├── backend.js                        Auth, REST, and WebSocket client
 │   ├── catalog-data.json                 Bundled illustrative catalog
+│   ├── starter-skills.json              24 ready-made Skill Studio starters
 │   ├── catalog.js                        Catalog exports
 │   ├── component-download.mjs            Standalone preview export
 │   ├── local-data.mjs                    Backup validation and merge behavior
