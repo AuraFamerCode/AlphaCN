@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
 import AdminDashboard from './AdminDashboard.jsx';
+import Marketplace from './Marketplace.jsx';
 import { downloadComponentPreview } from './component-download.mjs';
 import { apiRequest, connectAnalysisSocket, loadSession, signIn, signOut as endSession, signUp } from './backend.js';
 import {
@@ -14,7 +15,12 @@ import {
 const SKILL_STORAGE_KEY = 'alphacnSkills';
 const SUBMISSION_STORAGE_KEY = 'alphacnSubmissions';
 const PROMPT_STORAGE_KEY = 'alphacnSkillPrompt';
+const ROLE_LABELS = { admin: 'Admin', creator: 'Creator', buyer: 'Buyer' };
 const AVAILABLE_COMPONENT_IDS = new Set(COMPONENTS.map((component) => component.id));
+const HERO_SPECIMEN_IDS = ['command-menu', 'analytics-chart', 'toast-stack', 'activity-feed'];
+const HERO_SPECIMENS = HERO_SPECIMEN_IDS
+  .map((id) => COMPONENTS.find((component) => component.id === id))
+  .filter(Boolean);
 const PROMPT_EXAMPLES = [
   ['Accessibility review', 'Review React pull requests for accessibility. Check semantic HTML, keyboard navigation, form labels, focus states, and WCAG contrast. Report findings by severity with file and line references, then give a concise summary.'],
   ['Feature implementation', 'Help me plan and build a responsive React feature. First inspect existing patterns, propose a small implementation plan, reuse project conventions, write tests, and report any checks that could not be run.'],
@@ -93,7 +99,7 @@ function ComponentCard({ component, isSaved, onToggleSave, onOpen, onDownload })
       </div>
       <div className="card-info">
         <div className="card-title-row">
-          <span className="card-title">{component.name}</span>
+          <h3 className="card-title">{component.name}</h3>
           {component.tag ? <span className="badge-new">{component.tag}</span> : null}
         </div>
         <p className="card-description">{component.description}</p>
@@ -105,7 +111,7 @@ function ComponentCard({ component, isSaved, onToggleSave, onOpen, onDownload })
           </span>
         </div>
         <div className="card-download-row">
-          <button className="button small component-download-button" type="button" onClick={() => onDownload(component, previewRef.current?.querySelector('.mini'))}>
+          <button className="button text-button component-download-button" type="button" onClick={() => onDownload(component, previewRef.current?.querySelector('.mini'))}>
             <Icon name="download" />Download preview
           </button>
         </div>
@@ -159,7 +165,7 @@ export default function App() {
   const [adminSocketRevision, setAdminSocketRevision] = useState(0);
   const [skillStatus, setSkillStatus] = useState({ message: 'Create a local starter draft, or sign in to save it across devices.', state: '' });
   const [draftMeta, setDraftMeta] = useState('Your draft will appear here.');
-  const [draftBadge, setDraftBadge] = useState('DRAFT');
+  const [draftBadge, setDraftBadge] = useState('Draft');
   const [generating, setGenerating] = useState(false);
   const [submissionName, setSubmissionName] = useState('');
   const [submissionUrl, setSubmissionUrl] = useState('');
@@ -445,6 +451,10 @@ export default function App() {
     setSelectedComponent(null);
   }
 
+  function handleRoleChange(user) {
+    setSession((current) => (current && user ? { ...current, user: { ...current.user, ...user } } : current));
+  }
+
   function handleDialogKeyDown(event) {
     if (event.key !== 'Tab') return;
     const controls = [...event.currentTarget.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),textarea:not(:disabled)')]
@@ -471,7 +481,7 @@ export default function App() {
     try {
       const draft = globalThis.createLocalSkillDraft(prompt);
       setMarkdown(draft);
-      setDraftBadge('DRAFT');
+      setDraftBadge('Draft');
       setDraftMeta('Local starter draft · edit before saving.');
       setSkillStatus({ message: 'Local starter draft created. Review it, then save it or download the file.', state: 'success' });
     } catch (error) {
@@ -500,14 +510,14 @@ export default function App() {
       });
       if (typeof result.markdown !== 'string' || !result.markdown.trim()) throw new Error('The server returned an empty skill.');
       setMarkdown(result.markdown.trim());
-      setDraftBadge('DRAFT');
+      setDraftBadge('Draft');
       setDraftMeta('AI-generated just now · review and edit before saving.');
       setSkillStatus({ message: 'AI skill generated. Review it, then save it to your account or download it.', state: 'success' });
     } catch {
       try {
         const draft = globalThis.createLocalSkillDraft(task);
         setMarkdown(draft);
-        setDraftBadge('DRAFT');
+        setDraftBadge('Draft');
         setDraftMeta('Local starter draft · AI unavailable.');
         setSkillStatus({ message: 'AI generation was unavailable; a local starter draft was created instead.', state: 'success' });
       } catch (error) {
@@ -532,7 +542,7 @@ export default function App() {
       try {
         const result = await apiRequest('/api/skills', { token: session.access_token, method: 'PUT', body: savedSkill });
         setSkills((current) => [result.skill, ...current.filter((skill) => skill.id !== id)].slice(0, 20));
-        setDraftBadge('SAVED');
+        setDraftBadge('Saved');
         setDraftMeta('Saved to your account.');
         setSkillStatus({ message: 'Skill saved to your account and synced across devices.', state: 'success' });
       } catch (error) {
@@ -547,14 +557,14 @@ export default function App() {
       return;
     }
     setSkills(next);
-    setDraftBadge('SAVED');
+    setDraftBadge('Saved');
     setDraftMeta('Saved on this device.');
     setSkillStatus({ message: 'Skill saved in this browser. Sign in to sync it across devices.', state: 'success' });
   }
 
   function loadSkill(skill) {
     setMarkdown(skill.markdown);
-    setDraftBadge('SAVED');
+    setDraftBadge('Saved');
     setDraftMeta(`Saved ${new Date(skill.savedAt).toLocaleString()}`);
     setSkillStatus({ message: 'Saved skill loaded. Your edits will remain a draft until saved.', state: 'success' });
   }
@@ -747,9 +757,10 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#top" aria-label="AlphaCN home"><span className="brand-mark"><Icon name="grid" /></span><span>AlphaCN</span></a>
+        <a className="brand" href="#top" aria-label="AlphaCN home"><span className="brand-mark" aria-hidden="true" /><span>AlphaCN</span></a>
         <nav className="top-nav" aria-label="Main navigation">
           <a className={activeNav === 'components' ? 'active' : ''} href="#catalog" aria-current={activeNav === 'components' ? 'page' : undefined} onClick={() => { setActiveNav('components'); changeCategory('All'); }}>Components</a>
+          <a className={activeNav === 'marketplace' ? 'active' : ''} href="#marketplace" aria-current={activeNav === 'marketplace' ? 'page' : undefined} onClick={() => setActiveNav('marketplace')}>Marketplace</a>
           <a className={activeNav === 'skills' ? 'active' : ''} href="#skill-lab" aria-current={activeNav === 'skills' ? 'page' : undefined} onClick={() => setActiveNav('skills')}>Skill Studio</a>
           <a className={activeNav === 'about' ? 'active' : ''} href="#about" aria-current={activeNav === 'about' ? 'page' : undefined} onClick={() => setActiveNav('about')}>About</a>
           {session?.user?.role === 'admin' ? <a className={activeNav === 'dashboard' ? 'active' : ''} href="#admin-dashboard" aria-current={activeNav === 'dashboard' ? 'page' : undefined} onClick={() => setActiveNav('dashboard')}>Dashboard</a> : null}
@@ -767,16 +778,24 @@ export default function App() {
       <main id="top" className="page">
         <section className="hero" aria-labelledby="page-title">
           <div className="hero-copy">
-            <div className="eyebrow"><Icon name="spark" className="icon spark" />A catalog and workspace for coding agents</div>
-            <h1 id="page-title">Find your next useful UI pattern.</h1>
-            <p>Explore a shared catalog, keep component ideas and reusable skills in one account, and pick up your work from another device.</p>
-            <div className="hero-meta" aria-label="Product details"><span>{catalogItems.length} catalog previews</span><span>{session ? 'Synced to your account' : 'Browser-only until sign in'}</span><span>Portable SKILL.md files</span></div>
+            <p className="eyebrow"><Icon name="spark" className="icon spark" />A catalog and workbench for coding agents</p>
+            <h1 id="page-title">Find the pattern. Keep the skill.</h1>
+            <p className="hero-lede">Browse illustrative interface patterns, save the ones worth reusing, and turn a repeatable workflow into a portable <code>SKILL.md</code> your agent can run.</p>
+            <div className="hero-meta" aria-label="Product details"><span>{catalogItems.length} catalog previews</span><span>{session ? 'Synced to your account' : 'Browser-only until sign in'}</span><span>Standalone HTML downloads</span></div>
+            <div className="hero-actions"><a className="button dark" href="#catalog"><Icon name="list" />Explore components</a><a className="button" href="#skill-lab"><Icon name="spark" />Open Skill Studio</a></div>
           </div>
-          <div className="hero-actions"><a className="button dark" href="#catalog"><Icon name="list" />Explore components</a><a className="button" href="#skill-lab"><Icon name="spark" />Open Skill Studio</a></div>
+          <div className="specimen-rack" role="group" aria-label="Sample catalog previews">
+            {HERO_SPECIMENS.map((item) => (
+              <figure className="specimen" key={item.id}>
+                <div className="specimen-plate"><ComponentPreview type={item.type} /></div>
+                <figcaption className="specimen-caption"><b>{item.name}</b><span>{item.category}</span></figcaption>
+              </figure>
+            ))}
+          </div>
         </section>
         {backendMessage ? <p className="cloud-status" data-state={session ? 'error' : ''} role="status">{backendMessage}</p> : null}
         {session && accountLoading ? <p className="cloud-status" role="status">Loading your shared workspace…</p> : null}
-        {session?.user?.role === 'admin' ? <AdminDashboard accessToken={session.access_token} socketRevision={adminSocketRevision} connection={analysisConnection} /> : null}
+        {session?.user?.role === 'admin' ? <AdminDashboard accessToken={session.access_token} currentUserId={session.user.id} socketRevision={adminSocketRevision} connection={analysisConnection} /> : null}
 
         <div className="market-layout" id="catalog">
           <aside className="sidebar" aria-label="Marketplace categories">
@@ -788,11 +807,11 @@ export default function App() {
             <div className="side-list categories">
               {CATEGORY_FILTERS.slice(4).map((filter) => <CategoryButton key={filter.name} filter={filter} active={category === filter.name} onClick={() => changeCategory(filter.name)} />)}
             </div>
-            <div className="side-promo"><span className="promo-icon"><Icon name="spark" /></span><strong>A catalog in progress</strong><p>These sample listings preview how community components can be shared.</p><a href="#catalog" className="text-link">Browse listings <Icon name="arrow" /></a></div>
+            <div className="side-promo"><span className="promo-icon"><Icon name="spark" /></span><strong>Illustrative listings</strong><p>Every entry is a sample preview. Downloads are standalone HTML snapshots, not original source.</p><a href="#about" className="text-link">What&rsquo;s included <Icon name="arrow" /></a></div>
           </aside>
 
           <section className="catalog" aria-label="Components">
-            <div className="catalog-heading"><h2>Component catalog</h2><p>Browse the shared catalog, then save patterns to your personal favorites.</p></div>
+            <div className="catalog-heading"><h2>Component catalog</h2><p>Open a pattern to see it at scale, save the ones worth keeping, and download a standalone HTML snapshot of any plate.</p></div>
             {catalogError ? <p className="cloud-status" data-state="error" role="status">{catalogError}</p> : null}
             <div className="catalog-top">
               <div className="tabs" role="group" aria-label="Filter components">
@@ -811,12 +830,15 @@ export default function App() {
             <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span><span>{backendStatus === 'ready' && !catalogError ? 'Shared catalog' : 'Sample catalog'}</span></div>
             {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} onDownload={downloadComponent} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
             <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 6)}>Load more components</button> : null}</div>
-            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices; without an account, they stay in this browser.'}</p>
+            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices. Without an account, they stay in this browser.'}</p>
+            <div className="catalog-imprint"><span className="imprint-lockup" role="img" aria-label="AlphaCN" /><span className="imprint-caption">Illustrative catalogue<br />Standalone HTML snapshots</span></div>
           </section>
         </div>
 
+        <Marketplace session={session} skills={skills} onRoleChange={handleRoleChange} onToast={showToast} />
+
         <section className="skill-studio" id="skill-lab" aria-labelledby="skill-heading">
-          <div className="skill-intro"><div><div className="eyebrow"><Icon name="spark" className="icon spark" />AlphaCN Skill Studio</div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow, create a portable <code>SKILL.md</code>, then save it to your account or keep it in this browser.</p></div><span className="skill-format">For SKILL.md-compatible agents</span></div>
+          <div className="skill-intro"><div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow once. Skill Studio drafts a portable <code>SKILL.md</code> with frontmatter, steps, and checks. Edit it here, then keep it on this device or in your account.</p></div><span className="skill-format">For SKILL.md-compatible agents</span></div>
           <div className="skill-layout">
             <section className="skill-builder" aria-label="Local and AI skill builder">
               <label className="field-label" htmlFor="skillPrompt">What should your coding agent do?</label>
@@ -828,7 +850,7 @@ export default function App() {
             </section>
             <section className="skill-result" aria-label="Generated skill editor">
               <div className="skill-result-head"><div><strong>SKILL.md</strong><span>{draftMeta}</span></div><span className="draft-badge">{draftBadge}</span></div>
-              <textarea value={markdown} onChange={(event) => { setMarkdown(event.target.value); setDraftBadge('UNSAVED'); setDraftMeta('Edits are kept in this draft until you save.'); }} rows="18" aria-label="Edit generated SKILL.md" spellCheck="false" placeholder="Your SKILL.md content will appear here. Edit it before saving or downloading." />
+              <textarea value={markdown} onChange={(event) => { setMarkdown(event.target.value); setDraftBadge('Unsaved'); setDraftMeta('Edits are kept in this draft until you save.'); }} rows="18" aria-label="Edit generated SKILL.md" spellCheck="false" placeholder="Your SKILL.md content will appear here. Edit it before saving or downloading." />
               <div className="skill-result-actions"><button className="button small" type="button" disabled={!markdown.trim() || Boolean(session && accountLoading)} onClick={saveSkill}>{session ? 'Save to account' : 'Save on this device'}</button><button className="button dark small" type="button" disabled={!markdown.trim()} onClick={() => { const blob = new Blob([`${markdown.trim()}\n`], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = safeSkillFilename(markdown); document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 0); setSkillStatus({ message: 'SKILL.md downloaded.', state: 'success' }); }}>Download SKILL.md</button></div>
               <div className="saved-skills" aria-live="polite"><span className="saved-skills-label">{session ? 'Saved to your account' : 'Saved on this device'}</span><div className="saved-skill-list">{skills.length ? skills.map((skill) => <div className="saved-skill-item" key={skill.id}><button className="saved-skill-open" type="button" onClick={() => loadSkill(skill)}>{skill.name}</button><button className="saved-skill-delete" type="button" aria-label={`Delete ${skill.name}`} onClick={() => deleteSkill(skill.id)}>Delete</button></div>) : <p className="saved-empty">No saved skills yet. Create a draft to get started.</p>}</div></div>
             </section>
@@ -850,7 +872,7 @@ export default function App() {
             <p className="account-copy">Browsing and local drafts work without an account. Email/password accounts require the local application server.</p>
             <p className="cloud-status" data-state={backendStatus === 'error' ? 'error' : ''}>{backendMessage || 'The local account server is unavailable. Restart the application and try again.'}</p>
           </> : accountLoading && accountMode === 'account' ? <p className="account-copy" role="status">Loading your shared workspace…</p> : session ? <>
-            <p className="account-copy">Signed in as <strong>{session.user.email}</strong>. Your favorites, saved skills, and ideas are stored on this app server. <span className="draft-badge">{session.user.role === 'admin' ? 'ADMIN' : 'MEMBER'}</span></p>
+            <p className="account-copy">Signed in as <strong>{session.user.email}</strong>. Your favorites, saved skills, and ideas are stored on this app server. <span className="draft-badge">{ROLE_LABELS[session.user.role] || 'Buyer'}</span></p>
             <div className="analysis-activity" data-state={analysisConnection}><span className="analysis-indicator" aria-hidden="true" />Live analysis updates: {analysisConnection}</div>
             <div className="submission-actions"><button className="button dark" type="button" onClick={signOut} disabled={authBusy}>{authBusy ? 'Signing out…' : 'Sign out'}</button></div>
           </> : <>

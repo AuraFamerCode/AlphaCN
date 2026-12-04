@@ -22,16 +22,27 @@ Returns server health and the storage type:
 
 ### `GET /api/config`
 
-Returns the authentication mode and whether an admin password is configured. It does not expose the password or other credentials:
+Returns the authentication mode, whether an admin password is configured, the supported roles, and the payment configuration. It does not expose the password or other credentials:
 
 ```json
 {
   "configured": true,
   "auth": "email-password",
   "storage": "sqlite-prisma",
-  "adminConfigured": true
+  "adminConfigured": true,
+  "roles": ["admin", "creator", "buyer"],
+  "payments": {
+    "enabled": true,
+    "mode": "local",
+    "network": "eip155:11155111",
+    "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "assetName": "USDC",
+    "payToConfigured": false
+  }
 }
 ```
+
+`payments.mode` is `facilitator`, `local`, or `disabled`. Only `facilitator` verifies signatures and moves funds. The default network is Ethereum Sepolia (`eip155:11155111`); Base (`eip155:8453`), Base Sepolia (`eip155:84532`), and Ethereum mainnet (`eip155:1`) are also registered.
 
 ### `GET /api/catalog`
 
@@ -97,7 +108,10 @@ Requires an authenticated administrator. Non-admin users receive `403`; requests
     "skills": 2,
     "ideas": 1,
     "analysisJobs": 5,
-    "runningJobs": 1
+    "runningJobs": 1,
+    "listings": 2,
+    "purchases": 3,
+    "grossVolumeMicros": 1500000
   },
   "users": [
     {
@@ -124,6 +138,18 @@ Requires an authenticated administrator. Non-admin users receive `403`; requests
   ]
 }
 ```
+
+## Roles
+
+Every account carries exactly one role, returned as `role` by the authentication routes.
+
+| Role | Access |
+| --- | --- |
+| `buyer` | Default for new accounts. Workspace routes, purchases, and the buyer library. |
+| `creator` | Buyer access plus publishing and managing listings and reading `GET /api/creator/overview`. |
+| `admin` | Creator access plus `/api/admin/*`, including role assignment. |
+
+`POST /api/roles/creator` promotes the signed-in buyer to `creator` and is idempotent; a creator or administrator gets their current account back. `PATCH /api/admin/users/:id/role` assigns any role to another account; changing your own role returns `409`, an unknown role returns `400`, and an unknown account returns `404`. A route the caller's role may not use answers `403`; a missing or expired session answers `401`.
 
 ## User workspace routes
 
@@ -192,6 +218,139 @@ Names must be 2–80 characters; URLs must be HTTP or HTTPS and at most 2,048 ch
 ```
 
 Jobs are created by skill-generation requests. Their running and final states are also emitted over WebSocket.
+
+## Marketplace and x402 payments
+
+Listing metadata is public. The `SKILL.md` body is released only to a free listing, the listing's creator, an administrator, a buyer with a recorded purchase, or a client that pays.
+
+### `GET /api/marketplace`
+
+Returns published listings and the payment configuration:
+
+```json
+{
+  "listings": [
+    {
+      "id": "<uuid>",
+      "slug": "accessibility-review",
+      "name": "Accessibility review",
+      "summary": "A reusable accessibility review workflow for agents.",
+      "category": "Testing",
+      "priceMicros": 500000,
+      "priceUsdc": "0.5",
+      "creatorName": "Aura",
+      "payoutAddress": "0x…",
+      "status": "published",
+      "createdAt": "<ISO-8601 timestamp>",
+      "updatedAt": "<ISO-8601 timestamp>",
+      "salesCount": 3
+    }
+  ],
+  "payments": {
+    "enabled": true,
+    "mode": "local",
+    "network": "eip155:11155111",
+    "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "assetName": "USDC",
+    "payToConfigured": false
+  }
+}
+```
+
+`?q=<text>` filters by name, summary, creator, or category. Skill Markdown is never included.
+
+### `GET /api/marketplace/:slug`
+
+Returns `{ listing, access, payments }`, where `access` is `{ free, purchased, creator, admin }` for the caller; all are `false` without a session. Archived listings return `404` to everyone except their creator and administrators.
+
+### `GET /api/marketplace/:slug/content`
+
+Returns `text/markdown` for a free listing, the listing's creator, an administrator, or a buyer with a purchase. Otherwise it answers with the x402 flow:
+
+- **No payment header** — `402` with a `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` response header and in the JSON body.
+- **`PAYMENT-SIGNATURE` header** (legacy `X-PAYMENT` is also accepted) — the payload is validated, its `(network, nonce)` pair reserved, and the payment verified and settled. Success returns `200 text/markdown` with `PAYMENT-RESPONSE`, `X-AlphaCN-Settlement`, and `X-AlphaCN-Transaction` headers. A rejection returns `402` with the challenge and `PAYMENT-RESPONSE.success: false`.
+- **No settlement backend** — `503`, because the server cannot verify payments.
+
+The challenge carries an x402 v2 requirement plus a v1-shaped copy for older clients:
+
+```json
+{
+  "x402Version": 2,
+  "error": "Payment is required to access this skill.",
+  "resource": {
+    "url": "https://<host>/api/marketplace/<slug>/content",
+    "description": "Accessibility review — a coding-agent skill by Aura.",
+    "mimeType": "text/markdown",
+    "serviceName": "AlphaCN Skills",
+    "tags": ["skills", "agents"]
+  },
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:11155111",
+      "amount": "500000",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "payTo": "0x…",
+      "maxTimeoutSeconds": 60,
+      "extra": { "name": "USDC", "version": "2", "assetTransferMethod": "eip3009" }
+    },
+    {
+      "scheme": "exact",
+      "network": "sepolia",
+      "maxAmountRequired": "500000",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "payTo": "0x…",
+      "maxTimeoutSeconds": 60
+    }
+  ]
+}
+```
+
+Validation rules: network, asset, and payee must match the requirement; the authorized `value` must cover the price; `validAfter`/`validBefore` must bracket the current time; the signature must be 65 bytes and the nonce 32 bytes; each `(network, nonce)` settles at most once, so a reused authorization is rejected with `invalid_exact_evm_payload_authorization_nonce_used`. Sending a bearer token with a successful payment records the purchase for that account; without one the purchase is anonymous and the content is returned once. Payment attempts are limited to 30 per IP per minute (`429`).
+
+### Listing management — creator or admin
+
+- `POST /api/marketplace/listings` — publish a saved skill; returns `201` with `{ listing }`.
+- `PATCH /api/marketplace/listings/:id` — update name, summary, category, creator name, price, payout address, or status.
+- `DELETE /api/marketplace/listings/:id` — archive the listing; returns `204`.
+
+```json
+{
+  "skillId": "accessibility-review",
+  "name": "Accessibility review",
+  "summary": "A reusable accessibility review workflow for agents.",
+  "category": "Testing",
+  "creatorName": "Aura",
+  "priceUsdc": "0.5",
+  "payoutAddress": "0x…"
+}
+```
+
+Names are 3–80 characters, summaries 10–400, categories one of `General`, `Frontend`, `Backend`, `Testing`, `Security`, `Data`, `DevOps`, `Writing`, and creator names 2–60. Prices take up to six decimals and cap at 1,000 USDC; a price of 0 publishes a free listing. A paid listing needs a payout address or a server-level `X402_PAY_TO`, otherwise the request returns `400`. The slug is generated from the name. Only the creator or an administrator may change or archive a listing; anyone else receives `403`.
+
+### `GET /api/creator/overview`
+
+Creator or admin. Returns the caller's listings with `salesCount`, totals (`listings`, `published`, `sales`, `buyers`, `grossMicros`, `grossUsdc`), and the 10 most recent sales. It never exposes another account's saved skills.
+
+### `GET /api/purchases`
+
+Authenticated. Returns the caller's library, newest first:
+
+```json
+{
+  "purchases": [
+    {
+      "id": "<uuid>",
+      "listing": { "slug": "accessibility-review", "name": "Accessibility review", "priceUsdc": "0.5", "…": "listing metadata" },
+      "amountMicros": 500000,
+      "amountUsdc": "0.5",
+      "network": "eip155:11155111",
+      "transaction": "0x…",
+      "createdAt": "<ISO-8601 timestamp>"
+    }
+  ]
+}
+```
 
 ## Skill generation
 

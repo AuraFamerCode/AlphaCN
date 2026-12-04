@@ -7,12 +7,37 @@ const { PrismaClient } = require('@prisma/client');
 const { createSessionToken, hashPassword, hashSessionToken } = require('./auth.js');
 const { ROLES } = require('./authorization.js');
 const { getAdminConfig, getDataFilePath, getDatabaseUrl } = require('./config.js');
-const { toPublicUser } = require('./serializers.js');
+const { formatUsdc, mapListing, mapPurchase, toPublicUser } = require('./serializers.js');
 
 const STORE_VERSION = 1;
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SKILLS_PER_USER = 20;
 const MAX_IDEAS_PER_USER = 50;
+const MAX_LISTINGS_PER_CREATOR = 20;
+
+function mapLegacyRole(role) {
+  return role === ROLES.ADMIN || role === ROLES.CREATOR ? role : ROLES.BUYER;
+}
+
+function slugify(value) {
+  const slug = String(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return slug || 'skill';
+}
+
+async function availableSlug(database, name) {
+  const base = slugify(name);
+  let candidate = base;
+  for (let suffix = 2; suffix < 50; suffix += 1) {
+    const existing = await database.listing.findUnique({ where: { slug: candidate }, select: { id: true } });
+    if (!existing) return candidate;
+    candidate = `${base}-${suffix}`;
+  }
+  return `${base}-${crypto.randomBytes(3).toString('hex')}`;
+}
 
 function isLegacyState(value) {
   return Boolean(value && value.version === STORE_VERSION &&
@@ -66,7 +91,7 @@ async function importLegacyData(database, legacyFilePath) {
     await transaction.user.createMany({ data: state.users.map((user) => ({
       id: user.id,
       email: user.email,
-      role: user.role || ROLES.USER,
+      role: mapLegacyRole(user.role),
       passwordHash: user.passwordHash,
       createdAt: asDate(user.createdAt, 'user creation'),
     })) });
@@ -188,7 +213,7 @@ function createStore(options = {}) {
       const db = await ready();
       try {
         const created = await db.user.create({
-          data: { email: user.email, role: ROLES.USER, passwordHash: user.passwordHash },
+          data: { email: user.email, role: ROLES.BUYER, passwordHash: user.passwordHash },
         });
         return toPublicUser(created);
       } catch (error) {
@@ -251,7 +276,7 @@ function createStore(options = {}) {
     async getAdminOverview() {
       const db = await ready();
       const now = new Date();
-      const [userRows, activeSessions, favorites, skills, ideas, analysisJobs, runningJobs, recentJobs] = await Promise.all([
+      const [userRows, activeSessions, favorites, skills, ideas, analysisJobs, runningJobs, recentJobs, listings, purchases, grossVolume, recentSales] = await Promise.all([
         db.user.findMany({
           orderBy: { email: 'asc' },
           select: {
@@ -259,7 +284,7 @@ function createStore(options = {}) {
             email: true,
             role: true,
             createdAt: true,
-            _count: { select: { favorites: true, skills: true, ideas: true, analysisJobs: true } },
+            _count: { select: { favorites: true, skills: true, ideas: true, analysisJobs: true, listings: true, purchases: true } },
           },
         }),
         db.session.count({ where: { expiresAt: { gt: now } } }),
@@ -273,6 +298,14 @@ function createStore(options = {}) {
           take: 10,
           include: { user: { select: { email: true } } },
         }),
+        db.listing.count(),
+        db.purchase.count(),
+        db.purchase.aggregate({ _sum: { amountMicros: true } }),
+        db.purchase.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          include: { listing: { select: { name: true, slug: true, creator: { select: { email: true } } } } },
+        }),
       ]);
 
       const users = userRows.map((user) => ({
@@ -284,16 +317,237 @@ function createStore(options = {}) {
         skillCount: user._count.skills,
         ideaCount: user._count.ideas,
         analysisJobCount: user._count.analysisJobs,
+        listingCount: user._count.listings,
+        purchaseCount: user._count.purchases,
       }));
       return {
         generatedAt: now.toISOString(),
-        totals: { users: userRows.length, activeSessions, favorites, skills, ideas, analysisJobs, runningJobs },
+        totals: {
+          users: userRows.length,
+          activeSessions,
+          favorites,
+          skills,
+          ideas,
+          analysisJobs,
+          runningJobs,
+          listings,
+          purchases,
+          grossVolumeMicros: grossVolume._sum.amountMicros || 0,
+        },
         users,
         recentAnalysisJobs: recentJobs.map((job) => {
           const { userId: _userId, user, ...publicJobFields } = job;
           return { ...publicJobFields, email: user.email };
         }),
+        recentSales: recentSales.map((purchase) => ({
+          id: purchase.id,
+          listingName: purchase.listing.name,
+          listingSlug: purchase.listing.slug,
+          creatorEmail: purchase.listing.creator.email,
+          amountMicros: purchase.amountMicros,
+          amountUsdc: formatUsdc(purchase.amountMicros),
+          network: purchase.network,
+          createdAt: purchase.createdAt,
+        })),
       };
+    },
+    async listPublicListings({ query = '' } = {}) {
+      const db = await ready();
+      const term = String(query).trim().slice(0, 120);
+      const listings = await db.listing.findMany({
+        where: {
+          status: 'published',
+          ...(term ? {
+            OR: [
+              { name: { contains: term } },
+              { summary: { contains: term } },
+              { creatorName: { contains: term } },
+              { category: { contains: term } },
+            ],
+          } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+        include: { _count: { select: { purchases: true } } },
+      });
+      return listings.map((listing) => mapListing(listing, { salesCount: listing._count.purchases }));
+    },
+    async getListingBySlug(slug) {
+      if (typeof slug !== 'string' || !slug) return null;
+      const db = await ready();
+      return db.listing.findUnique({ where: { slug } });
+    },
+    async publishListing(creatorId, input, { platformPayTo = '' } = {}) {
+      const db = await ready();
+      const payoutAddress = input.payoutAddress || platformPayTo || '';
+      if (input.priceMicros > 0 && !payoutAddress) return { error: 'payee_missing' };
+
+      const skill = await db.skill.findUnique({ where: { userId_id: { userId: creatorId, id: input.skillId } } });
+      if (!skill) return { error: 'skill_missing' };
+
+      return db.$transaction(async (transaction) => {
+        const published = await transaction.listing.count({ where: { creatorId, status: 'published' } });
+        if (published >= MAX_LISTINGS_PER_CREATOR) return { error: 'limit' };
+        const created = await transaction.listing.create({
+          data: {
+            creatorId,
+            slug: await availableSlug(transaction, input.name),
+            name: input.name,
+            summary: input.summary,
+            category: input.category,
+            priceMicros: input.priceMicros,
+            payoutAddress: input.payoutAddress || null,
+            creatorName: input.creatorName,
+            skillMarkdown: skill.markdown,
+            status: 'published',
+          },
+        });
+        return { listing: mapListing(created, { salesCount: 0 }) };
+      });
+    },
+    async updateListing(actor, id, input, { platformPayTo = '' } = {}) {
+      const db = await ready();
+      const listing = await db.listing.findUnique({ where: { id } });
+      if (!listing) return { error: 'missing' };
+      if (listing.creatorId !== actor.id && actor.role !== ROLES.ADMIN) return { error: 'forbidden' };
+
+      const priceMicros = input.priceMicros === undefined ? listing.priceMicros : input.priceMicros;
+      const payoutAddress = input.payoutAddress === undefined ? listing.payoutAddress : input.payoutAddress || null;
+      if (priceMicros > 0 && !payoutAddress && !platformPayTo) return { error: 'payee_missing' };
+
+      const updated = await db.listing.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.summary !== undefined ? { summary: input.summary } : {}),
+          ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.creatorName !== undefined ? { creatorName: input.creatorName } : {}),
+          ...(input.priceMicros !== undefined ? { priceMicros } : {}),
+          ...(input.payoutAddress !== undefined ? { payoutAddress } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+        },
+      });
+      return { listing: mapListing(updated) };
+    },
+    async archiveListing(actor, id) {
+      const db = await ready();
+      const listing = await db.listing.findUnique({ where: { id }, select: { id: true, creatorId: true } });
+      if (!listing) return { error: 'missing' };
+      if (listing.creatorId !== actor.id && actor.role !== ROLES.ADMIN) return { error: 'forbidden' };
+      await db.listing.update({ where: { id: listing.id }, data: { status: 'archived' } });
+      return { ok: true };
+    },
+    async getCreatorOverview(creatorId) {
+      const db = await ready();
+      const [rows, aggregate, buyers, recent] = await Promise.all([
+        db.listing.findMany({
+          where: { creatorId },
+          orderBy: { createdAt: 'desc' },
+          include: { _count: { select: { purchases: true } } },
+        }),
+        db.purchase.aggregate({ where: { listing: { creatorId } }, _sum: { amountMicros: true }, _count: { _all: true } }),
+        db.purchase.groupBy({ by: ['buyerId'], where: { listing: { creatorId }, buyerId: { not: null } } }),
+        db.purchase.findMany({
+          where: { listing: { creatorId } },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          include: { listing: { select: { slug: true, name: true } } },
+        }),
+      ]);
+
+      const grossMicros = aggregate._sum.amountMicros || 0;
+      return {
+        listings: rows.map((listing) => mapListing(listing, { salesCount: listing._count.purchases })),
+        totals: {
+          listings: rows.length,
+          published: rows.filter((listing) => listing.status === 'published').length,
+          sales: aggregate._count._all,
+          buyers: buyers.length,
+          grossMicros,
+          grossUsdc: formatUsdc(grossMicros),
+        },
+        recentSales: recent.map((purchase) => ({
+          id: purchase.id,
+          listingSlug: purchase.listing.slug,
+          listingName: purchase.listing.name,
+          amountMicros: purchase.amountMicros,
+          amountUsdc: formatUsdc(purchase.amountMicros),
+          network: purchase.network,
+          transaction: purchase.transaction || null,
+          createdAt: purchase.createdAt,
+        })),
+      };
+    },
+    async listPurchases(buyerId) {
+      const db = await ready();
+      const purchases = await db.purchase.findMany({
+        where: { buyerId },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { listing: true },
+      });
+      return purchases.map(mapPurchase);
+    },
+    async hasPurchase(listingId, buyerId) {
+      if (!buyerId) return false;
+      const db = await ready();
+      const purchase = await db.purchase.findFirst({ where: { listingId, buyerId }, select: { id: true } });
+      return Boolean(purchase);
+    },
+    async recordPurchase({ listingId, buyerId = null, payerAddress = null, amountMicros, network, transaction = null }) {
+      const db = await ready();
+      if (buyerId) {
+        const existing = await db.purchase.findFirst({ where: { listingId, buyerId } });
+        if (existing) return existing;
+      }
+      return db.purchase.create({
+        data: { listingId, buyerId, payerAddress, amountMicros, network, transaction },
+      });
+    },
+    async reservePayment({ listingId, network, nonce, payer, amountMicros }) {
+      const db = await ready();
+      try {
+        const payment = await db.payment.create({
+          data: { listingId, network, nonce, payer, amountMicros, status: 'pending' },
+        });
+        return { payment };
+      } catch (error) {
+        if (error.code === 'P2002') return { error: 'replay' };
+        throw error;
+      }
+    },
+    async completePayment(id, settlement) {
+      const db = await ready();
+      return db.payment.update({
+        where: { id },
+        data: {
+          status: 'settled',
+          transaction: settlement.transaction || null,
+          settlement: settlement.settlement || null,
+          settledAt: new Date(),
+        },
+      });
+    },
+    async failPayment(id) {
+      const db = await ready();
+      await db.payment.deleteMany({ where: { id, status: 'pending' } });
+    },
+    async upgradeToCreator(userId) {
+      const db = await ready();
+      const user = await db.user.findUnique({ where: { id: userId } });
+      if (!user) return null;
+      if (user.role !== ROLES.BUYER) return toPublicUser(user);
+      const updated = await db.user.update({ where: { id: userId }, data: { role: ROLES.CREATOR } });
+      return toPublicUser(updated);
+    },
+    async setUserRole(actorId, userId, role) {
+      if (!Object.values(ROLES).includes(role)) return { error: 'invalid_role' };
+      if (actorId === userId) return { error: 'self' };
+      const db = await ready();
+      const existing = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
+      if (!existing) return { error: 'missing' };
+      const updated = await db.user.update({ where: { id: userId }, data: { role } });
+      return { user: toPublicUser(updated) };
     },
     async listFavorites(userId) {
       const db = await ready();

@@ -14,6 +14,8 @@ The catalog is a seeded collection of illustrative previews, not a public market
 - Optionally generate a skill with the server-side OpenAI integration.
 - Receive live updates for skill-generation analysis jobs over an authenticated WebSocket.
 - Review application totals, account record counts, and recent analysis activity in the role-gated admin dashboard.
+- Publish a saved skill to an x402 marketplace with a USDC price, then buy it per request from an AI agent or a signed-in buyer account.
+- Give accounts one of three roles — `buyer`, `creator`, or `admin` — that decide who can buy, publish, and administer.
 - Export and import JSON backups. Imports merge records rather than replacing the workspace.
 - Use the app without an account; browser-only features remain available.
 - Switch between light and dark themes. Theme and the current Skill Studio prompt remain local to the browser.
@@ -49,6 +51,10 @@ DATABASE_URL=file:../data/alphacn.db
 DATA_FILE=data/alphacn.json
 # Optional; enables AI skill generation
 OPENAI_API_KEY=your-openai-api-key
+# Optional; default x402 payee when a listing has no payout address
+X402_PAY_TO=0x-your-usdc-payout-address
+# Optional; x402 facilitator that verifies and settles real payments
+X402_FACILITATOR_URL=https://your-facilitator.example.com
 ```
 
 The admin account is created or promoted when the server starts with `ADMIN_PASSWORD` set. Its default email is `admin@alphacn.local`; `ADMIN_EMAIL` can override it. The password is deliberately supplied through the environment rather than embedded in source. If `ADMIN_PASSWORD` is unset, regular sign-up and sign-in still work, but no admin account is seeded. Changing `ADMIN_PASSWORD` updates the seeded admin password at the next server start.
@@ -62,6 +68,12 @@ The server reads `.env.local` in development and reads environment variables dir
 | `DATABASE_URL` | Optional | Prisma SQLite URL; defaults to `file:../data/alphacn.db` |
 | `DATA_FILE` | Optional | Legacy JSON import source; defaults to `data/alphacn.json` |
 | `OPENAI_API_KEY` | Optional | Enables AI skill generation; create one at [OpenAI API keys](https://platform.openai.com/api-keys) |
+| `X402_PAY_TO` | Optional | Default x402 payee, in USDC, when a listing has no payout address |
+| `X402_FACILITATOR_URL` | Optional | x402 facilitator that verifies and settles payments |
+| `X402_FACILITATOR_TOKEN` | Optional | Bearer token for a protected facilitator |
+| `X402_NETWORK` | Optional | CAIP-2 network; defaults to `eip155:11155111` (Ethereum Sepolia) |
+| `X402_ASSET` | Optional | USDC contract; defaults to the published address for the network |
+| `X402_ALLOW_LOCAL_SETTLEMENT` | Optional | `1` or `0`; local simulator defaults on outside production |
 
 Email addresses are login identifiers only. Email verification, password-reset email, and account recovery are not configured. Users who forget a password cannot reset it through the app. There is no hardcoded admin password.
 
@@ -89,6 +101,31 @@ Choose **Create local draft** to turn a task description (20–3,000 characters)
 
 **Generate with AI** requires a signed-in account and `OPENAI_API_KEY` on the server. The prompt is sent to the server, then to OpenAI's Chat Completions API using `gpt-4o-mini`. Do not include credentials, private source code, or sensitive information. If AI generation is unavailable, AlphaCN offers a local starter draft instead. The server applies a best-effort in-memory limit of five requests per minute per client IP; this is not a globally shared rate limiter.
 
+### Marketplace, x402, and roles
+
+Every account has one role:
+
+| Role | Can do |
+| --- | --- |
+| `buyer` | Default. Buy skills, keep a library, and use the workspace. |
+| `creator` | Everything a buyer can, plus publishing priced listings and reading sales totals. |
+| `admin` | Everything a creator can, plus the admin dashboard and role assignment. |
+
+A signed-in buyer enables the creator role with **Become a creator** in the Marketplace section, or an administrator assigns it with `PATCH /api/admin/users/:id/role`.
+
+Creators publish a saved skill with a name, summary, category, USDC price, creator display name, and optional payout address. Publishing copies the saved Markdown into the listing; the listing stays public metadata only until someone pays. Prices use up to six decimals (0.000001–1,000 USDC); a price of 0 publishes the skill for free. Each creator may keep 20 published listings.
+
+Paid listings are served through [x402](https://x402.org), the HTTP 402 payment protocol built for agents. The default network is **Ethereum Sepolia** (`eip155:11155111`) with Circle's testnet USDC (`0x1c7D…C7238`); Base, Base Sepolia, and Ethereum mainnet are also registered, and `X402_NETWORK` selects one. `GET /api/marketplace/:slug/content` answers `402` with a base64 `PAYMENT-REQUIRED` challenge; a client pays in USDC and repeats the request with a `PAYMENT-SIGNATURE` header, then receives the `SKILL.md` as `text/markdown`. Payments settle to the creator's payout address, or to `X402_PAY_TO` when the listing has none; AlphaCN never holds funds. Adding a buyer's session token to the paid request records the purchase in that account's library.
+
+Two settlement backends exist, and `GET /api/config` reports which one is active:
+
+- **facilitator** — `X402_FACILITATOR_URL` is set, so payments are verified and settled by that service. This is the only mode that moves real funds.
+- **local** — the development simulator used when no facilitator is configured outside production. It validates the payload shape, amount, payee, time window, and nonce replay, but does not verify signatures and moves no funds. `X402_ALLOW_LOCAL_SETTLEMENT=0` turns it off; production without a facilitator reports `disabled` and answers `503` for paid listings.
+
+The x402.org public facilitator supports Base Sepolia but **not** Ethereum Sepolia, so real Sepolia settlement needs a facilitator that serves `eip155:11155111` (or a self-hosted one) in `X402_FACILITATOR_URL`. Without it the server stays in local mode, which is enough to develop and demo the flow.
+
+`npm run x402:demo -- <slug>` runs the whole 402 → pay → content handshake against a local-mode server. Add `--token <session-token>` to record the purchase on an account.
+
 ### Backup and restore
 
 Export creates an AlphaCN JSON backup containing favorites, skills, ideas, the current prompt, and theme. Import validates version 1 backups and merges them with the current data, keeping current records when IDs or idea names/URLs match. A backup is limited to 1 MB. The local prompt and theme remain local even when the rest of the imported data is stored on the server.
@@ -107,7 +144,15 @@ The Express server exposes:
 | `GET /api/auth/session` | Validate the current bearer token |
 | `POST /api/auth/signout` | Revoke the current session |
 | `GET /api/admin/users` | List public user fields; administrator only |
-| `GET /api/admin/overview` | Aggregate totals, account record counts, and recent job activity; administrator only |
+| `GET /api/admin/overview` | Aggregate totals, account record counts, marketplace volume, and recent job activity; administrator only |
+| `PATCH /api/admin/users/:id/role` | Assign the buyer, creator, or admin role; administrator only |
+| `GET /api/marketplace` | Public skill listings and the x402 payment configuration |
+| `GET /api/marketplace/:slug` | Listing metadata and the caller's access level |
+| `GET /api/marketplace/:slug/content` | `SKILL.md` content; paid listings require x402 payment or a purchase |
+| `/api/marketplace/listings` | Creator-only publish, update, and archive |
+| `GET /api/creator/overview` | Creator-only listings, sales totals, and recent sales |
+| `GET /api/purchases` | Authenticated buyer library |
+| `POST /api/roles/creator` | Enable the creator role for the signed-in account |
 | `/api/favorites` | Authenticated list, add, and remove favorites |
 | `/api/skills` | Authenticated list, save/update, and delete saved skills |
 | `/api/ideas` | Authenticated list, create, and delete component ideas |
@@ -116,6 +161,18 @@ The Express server exposes:
 | `ws(s)://<app-origin>/ws` | Authenticated analysis-job updates from the local store |
 
 Authenticated REST routes require `Authorization: Bearer <session token>`. The WebSocket client authenticates with its first message, `{"type":"auth","accessToken":"<session token>"}`. Regular users receive only their own `analysis.update` events; admins also receive the content-free `admin.analysis.update` notification to refresh the overview. The dashboard shows aggregate counts and account record counts, not passwords, session tokens, saved skill Markdown, or saved idea contents. Passwords are hashed with scrypt; session tokens are random opaque values and only their hashes are persisted.
+
+## Next.js export
+
+The same application is also exported to Next.js 15 in [`nextjs/`](nextjs/README.md): the UI is a client component, the API is App Router route handlers, and a small custom `server.js` keeps the WebSocket and Prisma startup. It shares this database schema, the same routes, roles, and x402 payments.
+
+```sh
+cd nextjs
+npm ci
+npm run dev
+```
+
+It reads its own `.env.local`, defaults to port `3000`, and can run beside this app on another port.
 
 ## Detailed documentation
 
@@ -130,7 +187,7 @@ npm test
 npm run build
 ```
 
-Tests use Node's built-in test runner and isolated temporary SQLite databases. They do not require external services or API credentials. Run `npm run db:migrate -- --name <migration>` to create a schema migration, `npm run db:deploy` to apply committed migrations, and `npm run db:studio` to inspect the local database.
+Tests use Node's built-in test runner and isolated temporary SQLite databases. They do not require external services or API credentials. Run `npm run db:migrate -- --name <migration>` to create a schema migration, `npm run db:deploy` to apply committed migrations, and `npm run db:studio` to inspect the local database. `npm run x402:demo -- <slug>` exercises the marketplace payment flow against a running local server.
 
 `npm run preview` builds the frontend and serves it through the production Express server. To run the production server separately after building, use `npm start`.
 
@@ -155,15 +212,24 @@ The application requires a server runtime; it is not a static-only deployment. S
 │   ├── realtime.js                     Authenticated WebSocket analysis updates
 │   ├── serializers.js                  Public-user and API response mapping
 │   ├── store.js                        Prisma account and workspace repository
-│   └── validation.js                   Request validation and record limits
+│   ├── validation.js                   Request validation and record limits
+│   └── x402.js                         x402 challenges, verification, and settlement
 ├── prisma/
 │   ├── schema.prisma                   SQLite data models and relations
 │   └── migrations/                     Versioned database migrations
 ├── public/
-│   └── llm.txt                          Agent guidance, served at /llm.txt
+│   ├── llm.txt                          Agent guidance, served at /llm.txt
+│   ├── alphacn-mark.png                 Logo mark for the top bar (light)
+│   ├── alphacn-mark-dark.png            Logo mark for dark mode
+│   ├── alphacn-lockup.png               Mark and wordmark, for the catalogue imprint
+│   ├── alphacn-lockup-inverse.png       Lockup for dark mode
+│   ├── favicon-32.png / icon-192.png    Browser favicons
+│   ├── apple-touch-icon.png             180px home-screen icon
+│   └── og-image.png                     Social preview card
 ├── src/
 │   ├── App.jsx                         React application, account flows, and workspace UI
 │   ├── AdminDashboard.jsx              Role-gated account and analysis overview
+│   ├── Marketplace.jsx                 Skill marketplace, x402 purchase details, creator studio
 │   ├── backend.js                      Local email/password auth, API, and WebSocket client
 │   ├── catalog-data.json               Bundled illustrative catalog and filters
 │   ├── catalog.js                      Catalog exports
@@ -171,6 +237,7 @@ The application requires a server runtime; it is not a static-only deployment. S
 │   ├── Preview.jsx                     Icons and component-preview miniatures
 │   ├── main.jsx                        React entry point and theme initialization
 │   └── styles.css                      Base UI and preview styles
+├── scripts/x402-demo.mjs               Local-mode x402 demo client
 ├── tests/project.test.js               Node.js tests
 ├── Dockerfile                          Production container build
 ├── package.json                        Scripts and pinned dependencies
@@ -186,3 +253,6 @@ The application requires a server runtime; it is not a static-only deployment. S
 - **AI generation is unavailable:** confirm that `OPENAI_API_KEY` is set on the server and that the account is signed in. Local skill drafts remain available without it.
 - **Browser-only work is missing after sign-in:** sign out, export a backup from the browser-only workspace, sign in again, and import the backup.
 - **A save fails in browser-only mode:** check browser storage permissions and available space; export a backup before clearing site data.
+- **A paid skill returns 503:** the server has no x402 settlement backend. Set `X402_FACILITATOR_URL` for real payments, or allow local settlement during development.
+- **A paid listing cannot be published:** add a creator payout address to the listing, or set `X402_PAY_TO` on the server.
+- **A payment is rejected with `nonce_used`:** that authorization was already settled. Sign a new one instead of retrying it.

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { createServer } = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -11,6 +12,47 @@ const generateSkill = require('../server/generate-skill.js');
 const { createApp, validateEmailPassword, validateIdeaInput, validateSkillInput, validRecordId } = require('../server.js');
 const { createStore } = require('../server/store.js');
 const { migrateDatabase } = require('../server/database.js');
+const { decodePaymentValue, getPaymentConfig } = require('../server/x402.js');
+
+const TEST_PLATFORM_PAY_TO = `0x${'11'.repeat(20)}`;
+const TEST_PAYOUT_ADDRESS = `0x${'22'.repeat(20)}`;
+const TEST_PAYER = `0x${'33'.repeat(20)}`;
+const USDC_ETHEREUM_SEPOLIA = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+
+function testPaymentConfig(overrides = {}) {
+  return getPaymentConfig({ payTo: TEST_PLATFORM_PAY_TO, allowLocalSettlement: true, ...overrides });
+}
+
+function buildLocalPayment({ requirement, payer = TEST_PAYER }) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    x402Version: 2,
+    resource: { url: 'http://localhost/api/marketplace/skill/content', mimeType: 'text/markdown' },
+    accepted: requirement,
+    payload: {
+      signature: `0x${'ab'.repeat(65)}`,
+      authorization: {
+        from: payer,
+        to: requirement.payTo,
+        value: requirement.amount,
+        validAfter: String(now - 60),
+        validBefore: String(now + 300),
+        nonce: `0x${crypto.randomBytes(32).toString('hex')}`,
+      },
+    },
+  };
+}
+
+async function fetchContent(baseUrl, route, { token, payment, header } = {}) {
+  const headers = { Accept: 'text/markdown' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (payment) headers['PAYMENT-SIGNATURE'] = Buffer.from(JSON.stringify(payment)).toString('base64');
+  if (header) headers['PAYMENT-SIGNATURE'] = header;
+  const response = await fetch(`${baseUrl}${route}`, { headers });
+  const text = await response.text();
+  const isJson = (response.headers.get('content-type') || '').includes('application/json');
+  return { response, text, result: isJson ? JSON.parse(text) : null };
+}
 
 function invokeHandler(method, body = {}, headers = {}) {
   const req = { method, body, headers };
@@ -23,13 +65,13 @@ function invokeHandler(method, body = {}, headers = {}) {
   return Promise.resolve(generateSkill(req, res)).then(() => res);
 }
 
-async function createTestApp(t, { adminEmail = 'admin@alphacn.test', adminPassword = 'admin-test-password' } = {}) {
+async function createTestApp(t, { adminEmail = 'admin@alphacn.test', adminPassword = 'admin-test-password', paymentConfig = testPaymentConfig() } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'alphacn-test-'));
   const dataFile = path.join(directory, 'accounts.db');
   const store = createStore({ filePath: dataFile, adminEmail, adminPassword });
   migrateDatabase(store.getDatabaseUrl());
   await store.initialize();
-  const server = createServer(createApp({ store }));
+  const server = createServer(createApp({ store, paymentConfig }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
@@ -184,7 +226,21 @@ test('backend validators enforce normalized email/password and account record sh
 test('email/password signup, sign-in, admin seeding, session persistence and sign-out work', async (t) => {
   const { baseUrl, dataFile, store } = await createTestApp(t);
   const config = await request(baseUrl, '/api/config');
-  assert.deepEqual(config.result, { configured: true, auth: 'email-password', storage: 'sqlite-prisma', adminConfigured: true });
+  assert.deepEqual(config.result, {
+    configured: true,
+    auth: 'email-password',
+    storage: 'sqlite-prisma',
+    adminConfigured: true,
+    roles: ['admin', 'creator', 'buyer'],
+    payments: {
+      enabled: true,
+      mode: 'local',
+      network: 'eip155:11155111',
+      asset: USDC_ETHEREUM_SEPOLIA,
+      assetName: 'USDC',
+      payToConfigured: true,
+    },
+  });
   const health = await request(baseUrl, '/api/health');
   assert.deepEqual(health.result, { ok: true, storage: 'sqlite-prisma' });
 
@@ -197,7 +253,7 @@ test('email/password signup, sign-in, admin seeding, session persistence and sig
   });
   assert.equal(signup.response.status, 200);
   assert.equal(signup.result.session.user.email, 'person@example.com');
-  assert.equal(signup.result.session.user.role, 'user');
+  assert.equal(signup.result.session.user.role, 'buyer');
   const userToken = signup.result.session.access_token;
 
   const duplicate = await request(baseUrl, '/api/auth/signup', {
@@ -274,7 +330,7 @@ test('legacy JSON account data is imported once into the Prisma database', async
   migrateDatabase(store.getDatabaseUrl());
   await store.initialize();
   const legacyUser = await store.findUserByEmail('legacy@example.test');
-  assert.equal(legacyUser.role, 'user');
+  assert.equal(legacyUser.role, 'buyer');
   assert.deepEqual(await store.listFavorites(legacyUser.id), ['command-menu']);
   assert.equal((await store.listSkills(legacyUser.id))[0].markdown, '# Preserve me');
   assert.equal((await store.listIdeas(legacyUser.id))[0].id, 'legacy-idea');
@@ -336,6 +392,9 @@ test('saved workspace data is private per user and admin routes require the admi
     ideas: 1,
     analysisJobs: 1,
     runningJobs: 1,
+    listings: 0,
+    purchases: 0,
+    grossVolumeMicros: 0,
   });
   const firstSummary = overview.result.users.find((user) => user.email === 'first@example.com');
   assert.equal(firstSummary.favoriteCount, 1);
@@ -495,4 +554,306 @@ test('authenticated WebSocket relays only the connected user analysis events', a
   secondSocket.close();
   await Promise.all([adminClosed, firstClosed, secondClosed, ...serverSideClosed]);
   assert.equal(store.events.listenerCount('analysis.update'), 0);
+});
+
+test('creator and buyer roles gate marketplace publishing and account roles', async (t) => {
+  const { baseUrl, store } = await createTestApp(t);
+  const buyer = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'buyer@example.com', password: 'buyer-password-123' },
+  });
+  const buyerToken = buyer.result.session.access_token;
+  assert.equal(buyer.result.session.user.role, 'buyer');
+
+  const listingBody = {
+    skillId: 'review-skill',
+    name: 'Review skill',
+    summary: 'A reusable accessibility review workflow.',
+    category: 'Testing',
+    creatorName: 'Buyer One',
+    priceUsdc: '0.25',
+    payoutAddress: TEST_PAYOUT_ADDRESS,
+  };
+
+  const missingSkill = await request(baseUrl, '/api/marketplace/listings', {
+    token: buyerToken, method: 'POST', body: listingBody,
+  });
+  assert.equal(missingSkill.response.status, 403);
+
+  const overviewForbidden = await request(baseUrl, '/api/creator/overview', { token: buyerToken });
+  assert.equal(overviewForbidden.response.status, 403);
+
+  await request(baseUrl, '/api/skills', {
+    token: buyerToken,
+    method: 'PUT',
+    body: { id: 'review-skill', name: 'Review skill', markdown: '---\nname: review-skill\n---\n# Review' },
+  });
+
+  const upgrade = await request(baseUrl, '/api/roles/creator', { token: buyerToken, method: 'POST' });
+  assert.equal(upgrade.response.status, 200);
+  assert.equal(upgrade.result.user.role, 'creator');
+  const promotedSession = await request(baseUrl, '/api/auth/session', { token: buyerToken });
+  assert.equal(promotedSession.result.user.role, 'creator');
+
+  const published = await request(baseUrl, '/api/marketplace/listings', {
+    token: buyerToken, method: 'POST', body: listingBody,
+  });
+  assert.equal(published.response.status, 201);
+  assert.equal(published.result.listing.priceMicros, 250000);
+  assert.equal(published.result.listing.priceUsdc, '0.25');
+  assert.match(published.result.listing.slug, /^[a-z0-9][a-z0-9-]*$/);
+  assert.equal(Object.hasOwn(published.result.listing, 'skillMarkdown'), false);
+
+  const marketplace = await request(baseUrl, '/api/marketplace');
+  assert.equal(marketplace.result.listings.length, 1);
+  assert.equal(Object.hasOwn(marketplace.result.listings[0], 'skillMarkdown'), false);
+  assert.equal(marketplace.result.payments.mode, 'local');
+
+  const other = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'other@example.com', password: 'other-password-123' },
+  });
+  const otherToken = other.result.session.access_token;
+  const otherId = other.result.session.user.id;
+
+  const foreignUpdate = await request(baseUrl, `/api/marketplace/listings/${published.result.listing.id}`, {
+    token: otherToken, method: 'PATCH', body: { priceUsdc: '0.10' },
+  });
+  assert.equal(foreignUpdate.response.status, 403);
+  const foreignArchive = await request(baseUrl, `/api/marketplace/listings/${published.result.listing.id}`, {
+    token: otherToken, method: 'DELETE',
+  });
+  assert.equal(foreignArchive.response.status, 403);
+
+  const adminLogin = await request(baseUrl, '/api/auth/signin', {
+    method: 'POST', body: { email: 'admin@alphacn.test', password: 'admin-test-password' },
+  });
+  const adminToken = adminLogin.result.session.access_token;
+
+  const invalidRole = await request(baseUrl, `/api/admin/users/${otherId}/role`, {
+    token: adminToken, method: 'PATCH', body: { role: 'owner' },
+  });
+  assert.equal(invalidRole.response.status, 400);
+  const selfRole = await request(baseUrl, `/api/admin/users/${adminLogin.result.session.user.id}/role`, {
+    token: adminToken, method: 'PATCH', body: { role: 'buyer' },
+  });
+  assert.equal(selfRole.response.status, 409);
+  const forbiddenRole = await request(baseUrl, `/api/admin/users/${otherId}/role`, {
+    token: otherToken, method: 'PATCH', body: { role: 'creator' },
+  });
+  assert.equal(forbiddenRole.response.status, 403);
+
+  const promotion = await request(baseUrl, `/api/admin/users/${otherId}/role`, {
+    token: adminToken, method: 'PATCH', body: { role: 'creator' },
+  });
+  assert.equal(promotion.response.status, 200);
+  assert.equal(promotion.result.user.role, 'creator');
+  assert.equal(Object.hasOwn(promotion.result.user, 'passwordHash'), false);
+
+  const creatorOverview = await request(baseUrl, '/api/creator/overview', { token: otherToken });
+  assert.equal(creatorOverview.response.status, 200);
+  assert.deepEqual(creatorOverview.result.listings, []);
+
+  const updatedListing = await request(baseUrl, `/api/marketplace/listings/${published.result.listing.id}`, {
+    token: buyerToken, method: 'PATCH', body: { priceUsdc: '0', payoutAddress: '' },
+  });
+  assert.equal(updatedListing.response.status, 200);
+  assert.equal(updatedListing.result.listing.priceMicros, 0);
+  assert.equal(updatedListing.result.listing.payoutAddress, null);
+
+  const archived = await request(baseUrl, `/api/marketplace/listings/${published.result.listing.id}`, {
+    token: buyerToken, method: 'DELETE',
+  });
+  assert.equal(archived.response.status, 204);
+  const hidden = await request(baseUrl, `/api/marketplace/${published.result.listing.slug}/content`);
+  assert.equal(hidden.response.status, 404);
+
+  const stored = await store.getListingBySlug(published.result.listing.slug);
+  assert.equal(stored.status, 'archived');
+});
+
+test('x402 payment unlocks a paid skill and records purchases for buyers and agents', async (t) => {
+  const { baseUrl } = await createTestApp(t);
+  const creator = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'seller@example.com', password: 'seller-password-123' },
+  });
+  const creatorToken = creator.result.session.access_token;
+  await request(baseUrl, '/api/roles/creator', { token: creatorToken, method: 'POST' });
+
+  const markdown = '---\nname: paid-skill\n---\n# Paid skill\n\nStep one.';
+  await request(baseUrl, '/api/skills', {
+    token: creatorToken, method: 'PUT', body: { id: 'paid-skill', name: 'Paid skill', markdown },
+  });
+  const published = await request(baseUrl, '/api/marketplace/listings', {
+    token: creatorToken,
+    method: 'POST',
+    body: {
+      skillId: 'paid-skill',
+      name: 'Paid review',
+      summary: 'A paid review workflow for autonomous agents.',
+      category: 'Testing',
+      creatorName: 'Seller One',
+      priceUsdc: '0.5',
+      payoutAddress: TEST_PAYOUT_ADDRESS,
+    },
+  });
+  assert.equal(published.response.status, 201);
+  const listing = published.result.listing;
+  const contentPath = `/api/marketplace/${listing.slug}/content`;
+
+  const anonymousChallenge = await fetchContent(baseUrl, contentPath);
+  assert.equal(anonymousChallenge.response.status, 402);
+  const challenge = decodePaymentValue(anonymousChallenge.response.headers.get('payment-required'));
+  assert.equal(challenge.x402Version, 2);
+  assert.equal(challenge.accepts[0].scheme, 'exact');
+  assert.equal(challenge.accepts[0].amount, '500000');
+  assert.equal(challenge.accepts[0].asset, USDC_ETHEREUM_SEPOLIA);
+  assert.equal(challenge.accepts[0].payTo, TEST_PAYOUT_ADDRESS);
+  assert.equal(challenge.accepts[0].network, 'eip155:11155111');
+  assert.equal(challenge.accepts[0].maxTimeoutSeconds, 60);
+  assert.equal(challenge.accepts[1].maxAmountRequired, '500000');
+  assert.equal(anonymousChallenge.result.error, 'Payment is required to access this skill.');
+
+  const buyer = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'paid-buyer@example.com', password: 'buyer-password-123' },
+  });
+  const buyerToken = buyer.result.session.access_token;
+  assert.deepEqual((await request(baseUrl, '/api/purchases', { token: buyerToken })).result.purchases, []);
+
+  const payment = buildLocalPayment({ requirement: challenge.accepts[0] });
+  const paid = await fetchContent(baseUrl, contentPath, { token: buyerToken, payment });
+  assert.equal(paid.response.status, 200);
+  assert.equal(paid.text, `${markdown}\n`);
+  assert.equal(paid.response.headers.get('content-type'), 'text/markdown; charset=utf-8');
+  assert.equal(paid.response.headers.get('x-alphacn-access'), 'paid');
+  assert.equal(paid.response.headers.get('x-alphacn-settlement'), 'local');
+  const settlement = decodePaymentValue(paid.response.headers.get('payment-response'));
+  assert.equal(settlement.success, true);
+  assert.equal(settlement.network, 'eip155:11155111');
+  assert.equal(settlement.payer, TEST_PAYER);
+  assert.match(settlement.transaction, /^0x[0-9a-f]{64}$/);
+
+  const purchases = await request(baseUrl, '/api/purchases', { token: buyerToken });
+  assert.equal(purchases.result.purchases.length, 1);
+  assert.equal(purchases.result.purchases[0].listing.slug, listing.slug);
+  assert.equal(purchases.result.purchases[0].amountMicros, 500000);
+  assert.equal(purchases.result.purchases[0].amountUsdc, '0.5');
+
+  const entitled = await fetchContent(baseUrl, contentPath, { token: buyerToken });
+  assert.equal(entitled.response.status, 200);
+  assert.equal(entitled.text, `${markdown}\n`);
+
+  const replay = await fetchContent(baseUrl, contentPath, { payment });
+  assert.equal(replay.response.status, 402);
+  assert.match(replay.result.error, /nonce_used/);
+  const replaySettlement = decodePaymentValue(replay.response.headers.get('payment-response'));
+  assert.equal(replaySettlement.success, false);
+
+  const agentPayment = buildLocalPayment({ requirement: challenge.accepts[0], payer: `0x${'44'.repeat(20)}` });
+  const agent = await fetchContent(baseUrl, contentPath, { payment: agentPayment });
+  assert.equal(agent.response.status, 200);
+  assert.equal(agent.text, `${markdown}\n`);
+
+  const ownListing = await fetchContent(baseUrl, contentPath, { token: creatorToken });
+  assert.equal(ownListing.response.status, 200);
+  assert.equal(ownListing.response.headers.get('x-alphacn-access'), 'creator');
+
+  const malformed = await fetchContent(baseUrl, contentPath, {
+    header: Buffer.from('not-json').toString('base64'),
+  });
+  assert.equal(malformed.response.status, 402);
+  assert.match(malformed.result.error, /invalid_payload/);
+
+  const expired = buildLocalPayment({ requirement: challenge.accepts[0] });
+  expired.payload.authorization.validBefore = String(Math.floor(Date.now() / 1000) - 10);
+  const expiredResponse = await fetchContent(baseUrl, contentPath, { payment: expired });
+  assert.equal(expiredResponse.response.status, 402);
+  assert.match(expiredResponse.result.error, /valid_before/);
+
+  const creatorOverview = await request(baseUrl, '/api/creator/overview', { token: creatorToken });
+  assert.equal(creatorOverview.response.status, 200);
+  assert.deepEqual(creatorOverview.result.totals, {
+    listings: 1,
+    published: 1,
+    sales: 2,
+    buyers: 1,
+    grossMicros: 1000000,
+    grossUsdc: '1',
+  });
+  assert.equal(creatorOverview.result.listings[0].salesCount, 2);
+  assert.equal(Object.hasOwn(creatorOverview.result.listings[0], 'skillMarkdown'), false);
+
+  const adminLogin = await request(baseUrl, '/api/auth/signin', {
+    method: 'POST', body: { email: 'admin@alphacn.test', password: 'admin-test-password' },
+  });
+  const adminOverview = await request(baseUrl, '/api/admin/overview', { token: adminLogin.result.session.access_token });
+  assert.equal(adminOverview.result.totals.listings, 1);
+  assert.equal(adminOverview.result.totals.purchases, 2);
+  assert.equal(adminOverview.result.totals.grossVolumeMicros, 1000000);
+  assert.equal(adminOverview.result.recentSales.length, 2);
+  assert.equal(adminOverview.result.recentSales[0].amountUsdc, '0.5');
+  assert.equal(adminOverview.result.recentSales[0].creatorEmail, 'seller@example.com');
+  assert.equal(Object.hasOwn(adminOverview.result.recentSales[0], 'buyerEmail'), false);
+  assert.equal(JSON.stringify(adminOverview.result).includes('Step one.'), false);
+});
+
+test('free listings stay open and paid listings require a payee and a valid price', async (t) => {
+  const { baseUrl } = await createTestApp(t, { paymentConfig: testPaymentConfig({ payTo: '' }) });
+  const creator = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'free@example.com', password: 'free-password-123' },
+  });
+  const token = creator.result.session.access_token;
+  await request(baseUrl, '/api/roles/creator', { token, method: 'POST' });
+  await request(baseUrl, '/api/skills', {
+    token, method: 'PUT', body: { id: 'free-skill', name: 'Free skill', markdown: '# Free skill\n\nOpen guidance.' },
+  });
+
+  const base = {
+    skillId: 'free-skill',
+    name: 'Free review',
+    summary: 'An open review workflow for agents.',
+    category: 'Testing',
+    creatorName: 'Free One',
+  };
+
+  const badPrice = await request(baseUrl, '/api/marketplace/listings', {
+    token, method: 'POST', body: { ...base, priceUsdc: '1.2345678' },
+  });
+  assert.equal(badPrice.response.status, 400);
+  assert.match(badPrice.result.error, /Price must be/);
+
+  const noPayee = await request(baseUrl, '/api/marketplace/listings', {
+    token, method: 'POST', body: { ...base, priceUsdc: '1' },
+  });
+  assert.equal(noPayee.response.status, 400);
+  assert.match(noPayee.result.error, /payout address/);
+
+  const unknownSkill = await request(baseUrl, '/api/marketplace/listings', {
+    token, method: 'POST', body: { ...base, skillId: 'not-saved', priceUsdc: '0' },
+  });
+  assert.equal(unknownSkill.response.status, 404);
+
+  const free = await request(baseUrl, '/api/marketplace/listings', {
+    token, method: 'POST', body: { ...base, priceUsdc: '0' },
+  });
+  assert.equal(free.response.status, 201);
+  assert.equal(free.result.listing.priceMicros, 0);
+  assert.equal(free.result.listing.priceUsdc, '0');
+  assert.equal(free.result.listing.payoutAddress, null);
+
+  const content = await fetchContent(baseUrl, `/api/marketplace/${free.result.listing.slug}/content`);
+  assert.equal(content.response.status, 200);
+  assert.equal(content.response.headers.get('x-alphacn-access'), 'free');
+  assert.match(content.text, /# Free skill/);
+
+  const detail = await request(baseUrl, `/api/marketplace/${free.result.listing.slug}`);
+  assert.equal(detail.response.status, 200);
+  assert.equal(detail.result.access.free, true);
+  assert.equal(Object.hasOwn(detail.result.listing, 'skillMarkdown'), false);
+
+  const search = await request(baseUrl, '/api/marketplace?q=open+review');
+  assert.equal(search.result.listings.length, 1);
+  const emptySearch = await request(baseUrl, '/api/marketplace?q=nothing-matches');
+  assert.equal(emptySearch.result.listings.length, 0);
+
+  const missing = await request(baseUrl, '/api/marketplace/unknown-skill');
+  assert.equal(missing.response.status, 404);
 });

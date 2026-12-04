@@ -2,7 +2,6 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '../local-skill.js';
 import './styles.css';
-import '../professional.css';
 import App from './App.jsx';
 
 try {

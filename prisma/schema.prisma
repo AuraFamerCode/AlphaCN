@@ -10,7 +10,7 @@ datasource db {
 model User {
   id           String         @id @default(uuid())
   email        String         @unique
-  role         String         @default("user")
+  role         String         @default("buyer")
   passwordHash String
   createdAt    DateTime       @default(now())
   sessions     Session[]
@@ -18,6 +18,8 @@ model User {
   skills       Skill[]
   ideas        Idea[]
   analysisJobs AnalysisJob[]
+  listings     Listing[]
+  purchases    Purchase[]
 }
 
 model Session {
@@ -78,4 +80,62 @@ model AnalysisJob {
 
   @@index([userId, updatedAt])
   @@index([status])
+}
+
+
+model Listing {
+  id            String     @id @default(uuid())
+  creatorId     String
+  slug          String     @unique
+  name          String
+  summary       String
+  category      String     @default("General")
+  priceMicros   Int        @default(0)
+  payoutAddress String?
+  creatorName   String
+  skillMarkdown String
+  status        String     @default("published")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  creator       User       @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  purchases     Purchase[]
+  payments      Payment[]
+
+  @@index([creatorId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Purchase {
+  id           String   @id @default(uuid())
+  listingId    String
+  buyerId      String?
+  payerAddress String?
+  amountMicros Int
+  network      String
+  transaction  String?
+  createdAt    DateTime @default(now())
+  listing      Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer        User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+
+  @@index([listingId, createdAt])
+  @@index([buyerId, createdAt])
+}
+
+model Payment {
+  id           String    @id @default(uuid())
+  network      String
+  nonce        String
+  payer        String
+  amountMicros Int
+  listingId    String?
+  status       String    @default("pending")
+  settlement   String?
+  transaction  String?
+  createdAt    DateTime  @default(now())
+  settledAt    DateTime?
+  listing      Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  @@unique([network, nonce])
+  @@index([status, createdAt])
+  @@index([listingId])
 }

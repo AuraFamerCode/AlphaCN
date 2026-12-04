@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f3f4f1" />
+    <meta name="description" content="Architecture of AlphaCN: the React client, the Express API, the Prisma store, the x402 payment path and the startup sequence, in one map." />
+    <title>AlphaCN — Architecture</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Same frame as the catalogue: mat-board paper, printer's-black ink,
+         hairlines, white plates, one ultramarine stamp. */
+      :root {
+        color-scheme: light;
+
+        --paper: #f3f4f1;
+        --sheet: #ffffff;
+        --ink: #111613;
+        --graphite: #454d48;
+        --muted: #5c645f;
+        --subtle: #666e69;
+
+        --rule: #d8dcd5;
+        --rule-soft: #e7eae4;
+        --rule-strong: #b5bcb4;
+
+        --accent: #2b3ed4;
+        --accent-soft: #e7e9fb;
+
+        --lane: #eaede6;
+        --lane-line: #dcdfd7;
+
+        --f0: #6b736d;
+        --f1: #3f4743;
+        --f2: #2b3ed4;
+        --f3: #1d6b46;
+        --f4: #9a6512;
+        --f5: #a8331f;
+        --f6: #14606b;
+
+        --shadow-plate: 0 1px 1px rgba(17, 22, 19, 0.04), 0 10px 24px -14px rgba(17, 22, 19, 0.22);
+
+        --font-sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      :root.dark-mode {
+        color-scheme: dark;
+
+        --paper: #0b0e0d;
+        --sheet: #141917;
+        --ink: #eceee8;
+        --graphite: #b8bfba;
+        --muted: #9aa29c;
+        --subtle: #8b938d;
+
+        --rule: #252b28;
+        --rule-soft: #1b201e;
+        --rule-strong: #39413c;
+
+        --accent: #97a1ff;
+        --accent-soft: #1a2033;
+
+        --lane: #101614;
+        --lane-line: #1f2623;
+
+        --f0: #8f978f;
+        --f1: #b8bfba;
+        --f2: #97a1ff;
+        --f3: #7ddba6;
+        --f4: #e6b45c;
+        --f5: #f2a294;
+        --f6: #6fd0da;
+
+        --shadow-plate: 0 1px 1px rgba(0, 0, 0, 0.3), 0 14px 30px -18px rgba(0, 0, 0, 0.7);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--paper);
+      }
+
+      body {
+        margin: 0;
+        padding: clamp(28px, 4vw, 56px) clamp(18px, 3.6vw, 44px) 72px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 15px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .page {
+        max-width: 1760px;
+        margin: 0 auto;
+      }
+
+      /* ---- header ---- */
+
+      header {
+        display: flex;
+        align-items: flex-start;
+        gap: 24px;
+        padding-bottom: 22px;
+        border-bottom: 1px solid var(--rule);
+      }
+
+      .header-copy {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .eyebrow {
+        margin: 0 0 12px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      h1 {
+        margin: 0;
+        max-width: 26ch;
+        font-size: clamp(26px, 3.1vw, 40px);
+        line-height: 1.08;
+        font-weight: 600;
+        letter-spacing: -0.018em;
+      }
+
+      .lede {
+        margin: 14px 0 0;
+        max-width: 74ch;
+        font-size: 15px;
+        color: var(--graphite);
+      }
+
+      .stack {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .stack li {
+        padding: 3px 8px;
+        border: 1px solid var(--rule);
+        border-radius: 2px;
+        background: var(--sheet);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.02em;
+        color: var(--graphite);
+      }
+
+      .theme-toggle {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 12px;
+        border: 1px solid var(--rule-strong);
+        border-radius: 3px;
+        background: var(--sheet);
+        color: var(--graphite);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+
+      .theme-toggle:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      /* ---- legend ---- */
+
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 22px 0 0;
+      }
+
+      .legend-hint {
+        margin-right: 4px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--subtle);
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 7px;
+        padding: 6px 10px 6px 8px;
+        border: 1px solid var(--rule);
+        border-radius: 999px;
+        background: var(--sheet);
+        color: var(--graphite);
+        font-family: var(--font-sans);
+        font-size: 12.5px;
+        line-height: 1;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+      }
+
+      .chip:hover {
+        border-color: var(--rule-strong);
+        color: var(--ink);
+      }
+
+      .chip-number {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--flow);
+      }
+
+      .chip[aria-pressed="true"] {
+        border-color: var(--flow);
+        background: var(--sheet);
+        color: var(--ink);
+        box-shadow: inset 0 0 0 1px var(--flow);
+      }
+
+      .chip.f0 { --flow: var(--f0); }
+      .chip.f1 { --flow: var(--f1); }
+      .chip.f2 { --flow: var(--f2); }
+      .chip.f3 { --flow: var(--f3); }
+      .chip.f4 { --flow: var(--f4); }
+      .chip.f5 { --flow: var(--f5); }
+      .chip.f6 { --flow: var(--f6); }
+
+      /* ---- sheet ---- */
+
+      .sheet {
+        margin: 20px 0 0;
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        background: var(--sheet);
+        box-shadow: var(--shadow-plate);
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+
+      .drawing {
+        min-width: 1080px;
+        padding: 8px 6px 4px;
+      }
+
+      /* ---- svg ---- */
+
+      .diagram {
+        display: block;
+        width: 100%;
+        height: auto;
+        font-family: var(--font-sans);
+      }
+
+      .lane rect {
+        fill: var(--lane);
+        stroke: var(--lane-line);
+        stroke-width: 1;
+      }
+
+      .lane.is-reference rect {
+        fill: none;
+        stroke: var(--rule-strong);
+        stroke-dasharray: 4 4;
+      }
+
+      .lane-title {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.15em;
+        fill: var(--graphite);
+      }
+
+      .lane-num {
+        fill: var(--accent);
+      }
+
+      .lane-note {
+        font-family: var(--font-sans);
+        font-size: 10px;
+        letter-spacing: 0.01em;
+        fill: var(--subtle);
+      }
+
+      .node-plate {
+        fill: var(--sheet);
+        stroke: var(--rule);
+        stroke-width: 1;
+        transition: stroke 0.15s ease;
+      }
+
+      .node.is-reference .node-plate {
+        stroke-dasharray: 3 3;
+        stroke: var(--rule-strong);
+      }
+
+      .node:hover .node-plate {
+        stroke: var(--accent);
+      }
+
+      .node-title {
+        font-family: var(--font-sans);
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+        fill: var(--ink);
+      }
+
+      .node-meta {
+        font-family: var(--font-sans);
+        font-size: 9.8px;
+        fill: var(--muted);
+      }
+
+      .node-uses {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: -0.01em;
+      }
+
+      .node-uses.f0 { fill: var(--f0); }
+      .node-uses.f1 { fill: var(--f1); }
+      .node-uses.f2 { fill: var(--f2); }
+      .node-uses.f3 { fill: var(--f3); }
+      .node-uses.f4 { fill: var(--f4); }
+      .node-uses.f5 { fill: var(--f5); }
+      .node-uses.f6 { fill: var(--f6); }
+
+      .node-bar.f0 { fill: var(--f0); }
+      .node-bar.f1 { fill: var(--f1); }
+      .node-bar.f2 { fill: var(--f2); }
+      .node-bar.f3 { fill: var(--f3); }
+      .node-bar.f4 { fill: var(--f4); }
+      .node-bar.f5 { fill: var(--f5); }
+      .node-bar.f6 { fill: var(--f6); }
+
+      .edge path {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+      }
+
+      .edge polygon {
+        fill: currentColor;
+      }
+
+      .edge.dash path {
+        stroke-dasharray: 5 4;
+      }
+
+      .edge.thin path {
+        stroke-width: 1.1;
+      }
+
+      .edge-label {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: 0.01em;
+        fill: currentColor;
+      }
+
+      .edge.f0 { color: var(--f0); }
+      .edge.f1 { color: var(--f1); }
+      .edge.f2 { color: var(--f2); }
+      .edge.f3 { color: var(--f3); }
+      .edge.f4 { color: var(--f4); }
+      .edge.f5 { color: var(--f5); }
+      .edge.f6 { color: var(--f6); }
+
+      .badge {
+        fill: var(--sheet);
+        stroke: currentColor;
+        stroke-width: 1.2;
+      }
+
+      .badge-text {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        font-weight: 500;
+        fill: currentColor;
+      }
+
+      .edge,
+      .node {
+        transition: opacity 0.2s ease;
+      }
+
+      .diagram.isolated .edge {
+        opacity: 0.07;
+      }
+
+      .diagram.isolated .node {
+        opacity: 0.45;
+      }
+
+      .diagram[data-flow="0"].isolated .edge.f0,
+      .diagram[data-flow="1"].isolated .edge.f1,
+      .diagram[data-flow="2"].isolated .edge.f2,
+      .diagram[data-flow="3"].isolated .edge.f3,
+      .diagram[data-flow="4"].isolated .edge.f4,
+      .diagram[data-flow="5"].isolated .edge.f5,
+      .diagram[data-flow="6"].isolated .edge.f6 {
+        opacity: 1;
+      }
+
+      .diagram[data-flow="0"].isolated .node[data-flow="0"],
+      .diagram[data-flow="1"].isolated .node[data-flow="1"],
+      .diagram[data-flow="2"].isolated .node[data-flow="2"],
+      .diagram[data-flow="3"].isolated .node[data-flow="3"],
+      .diagram[data-flow="4"].isolated .node[data-flow="4"],
+      .diagram[data-flow="5"].isolated .node[data-flow="5"],
+      .diagram[data-flow="6"].isolated .node[data-flow="6"] {
+        opacity: 1;
+      }
+
+      /* ---- notes ---- */
+
+      .notes {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1px;
+        margin: 26px 0 0;
+        padding: 0;
+        list-style: none;
+        background: var(--rule);
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+
+      .notes li {
+        padding: 18px 20px 20px;
+        background: var(--sheet);
+      }
+
+      .notes h2 {
+        margin: 0 0 6px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .notes p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--graphite);
+      }
+
+      .notes dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 12px;
+        margin: 2px 0 0;
+        font-size: 12px;
+      }
+
+      .notes dt code {
+        font-size: 11px;
+      }
+
+      .notes dd {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .notes code {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--ink);
+      }
+
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        justify-content: space-between;
+        margin-top: 26px;
+        padding-top: 16px;
+        border-top: 1px solid var(--rule);
+        font-size: 12px;
+        color: var(--subtle);
+      }
+
+      footer p {
+        margin: 0;
+      }
+
+      footer a {
+        color: var(--graphite);
+        text-decoration: none;
+        border-bottom: 1px solid var(--rule-strong);
+      }
+
+      footer a:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+
+      @media (max-width: 640px) {
+        header {
+          flex-direction: column-reverse;
+          gap: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <div class="header-copy">
+          <p class="eyebrow">AlphaCN · system map</p>
+          <h1>How the catalogue, the API and the marketplace fit together</h1>
+          <p class="lede">
+            One Node process serves the React client and the JSON API from the same origin, keeps accounts and
+            workspace records in SQLite through Prisma, and sells skill markdown per request over x402.
+          </p>
+          <ul class="stack">
+            <li>Node 22.12+</li>
+            <li>React 19.3</li>
+            <li>Vite 8.4</li>
+            <li>Express 5.3</li>
+            <li>Prisma 6.19</li>
+            <li>SQLite</li>
+            <li>ws 8.23</li>
+            <li>x402 · USDC</li>
+          </ul>
+        </div>
+        <button class="theme-toggle" id="theme" type="button">Dark</button>
+      </header>
+
+      <nav class="legend" id="legend" aria-label="Flows">
+        <span class="legend-hint">Boxes carry their flow · click to isolate</span>
+      </nav>
+
+      <figure class="sheet">
+        <div class="drawing" id="drawing"></div>
+      </figure>
+
+      <ul class="notes">
+        <li>
+          <h2>Boot order</h2>
+          <p>
+            <code>server.js</code> loads <code>.env.local</code>, runs <code>prisma migrate deploy</code>, then
+            <code>store.initialize()</code> imports the legacy JSON once into an empty database and seeds the
+            administrator. Only then does it build Express, attach the WebSocket server to the same
+            <code>http.Server</code>, and listen on <code>0.0.0.0:$PORT</code>.
+          </p>
+        </li>
+        <li>
+          <h2>One origin, one token</h2>
+          <p>
+            REST and <code>/ws</code> share host and port, so no CORS dance and no second session concept.
+            Sign-in hands back an opaque token that the browser keeps in <code>localStorage</code>; SQLite holds
+            only its SHA-256 hash, and <code>/api</code> responses are never cached.
+          </p>
+        </li>
+        <li>
+          <h2>Per-user workspace</h2>
+          <p>
+            Favorites, saved skills, component ideas, and analysis jobs are all filtered by the authenticated
+            user's ID inside the store, while buying, publishing, and administering sit behind the
+            <code>buyer</code>, <code>creator</code>, and <code>admin</code> roles.
+          </p>
+        </li>
+        <li>
+          <h2>Deliberate limits</h2>
+          <p>
+            SQLite is one file for one application instance, and the analysis event emitter is process-local, so
+            a second replica sees neither the database nor the events. AI generation needs
+            <code>OPENAI_API_KEY</code>; paid listings need a facilitator or the development simulator.
+          </p>
+        </li>
+        <li class="modules">
+          <h2>Server modules</h2>
+          <dl>
+            <dt><code>auth.js</code></dt><dd>scrypt hashes, opaque session tokens</dd>
+            <dt><code>authorization.js</code></dt><dd>buyer · creator · admin gates</dd>
+            <dt><code>validation.js</code></dt><dd>input shapes and record limits</dd>
+            <dt><code>serializers.js</code></dt><dd>public fields only, no secrets</dd>
+            <dt><code>x402.js</code></dt><dd>challenge, verify, settle</dd>
+            <dt><code>generate-skill.js</code></dt><dd>the OpenAI request</dd>
+            <dt><code>realtime.js</code></dt><dd>socket auth and event fan-out</dd>
+          </dl>
+        </li>
+      </ul>
+
+      <footer>
+        <p>Drawn from the source tree — the flows match the code, not the wishlist.</p>
+        <p>
+          <a href="/docs/architecture.md">docs/architecture.md</a> ·
+          <a href="/docs/api.md">docs/api.md</a> ·
+          <a href="/">the catalogue</a>
+        </p>
+      </footer>
+    </main>
+
+    <script type="module">
+      import { render, FLOWS } from './architecture-diagram.js';
+
+      const drawing = document.getElementById('drawing');
+      const legend = document.getElementById('legend');
+
+      // ---- theme, kept in sync with the catalogue's own preference
+      const root = document.documentElement;
+      const toggle = document.getElementById('theme');
+      const stored = (() => {
+        try {
+          return window.localStorage.getItem('alphacnArchTheme');
+        } catch {
+          return null;
+        }
+      })();
+
+      function paintTheme(dark) {
+        root.classList.toggle('dark-mode', dark);
+        toggle.textContent = dark ? 'Light' : 'Dark';
+        toggle.setAttribute('aria-pressed', String(dark));
+      }
+
+      paintTheme(stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches);
+      toggle.addEventListener('click', () => {
+        const dark = !root.classList.contains('dark-mode');
+        paintTheme(dark);
+        try {
+          window.localStorage.setItem('alphacnArchTheme', dark ? 'dark' : 'light');
+        } catch {
+          /* the theme simply is not remembered */
+        }
+      });
+
+      // ---- draw
+      render(drawing);
+      const svg = drawing.querySelector('svg');
+
+      let active = null;
+
+      function setFlow(flow) {
+        active = flow === active ? null : flow;
+        svg.classList.toggle('isolated', active !== null);
+        if (active === null) delete svg.dataset.flow;
+        else svg.dataset.flow = String(active);
+        for (const chip of legend.querySelectorAll('.chip')) {
+          chip.setAttribute('aria-pressed', String(Number(chip.dataset.flow) === active));
+        }
+      }
+
+      for (const flow of [...FLOWS].sort((a, b) => (a.id === 0 ? 1 : b.id === 0 ? -1 : a.id - b.id))) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `chip f${flow.id}`;
+        chip.dataset.flow = String(flow.id);
+        chip.setAttribute('aria-pressed', 'false');
+        chip.title = flow.detail;
+        chip.innerHTML = `<span class="chip-number">${flow.id}</span>${flow.name}`;
+        chip.addEventListener('click', () => setFlow(flow.id));
+        legend.append(chip);
+      }
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && active !== null) setFlow(active);
+      });
+    </script>
+  </body>
+</html>

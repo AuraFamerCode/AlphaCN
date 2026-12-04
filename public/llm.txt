@@ -12,13 +12,72 @@ When the user provides or selects a `SKILL.md`:
 4. Do not expose secrets or private data. Ask before destructive actions or actions that affect external services.
 5. Verify the result as far as the available tools allow and report limitations honestly.
 
-AlphaCN does not ship a public collection of ready-made skills. Users create local starter drafts in Skill Studio, optionally generate a skill with the configured AI service, or save their own `SKILL.md` files to their private workspace.
+AlphaCN does not ship a free public collection of ready-made skills. Users create local starter drafts in Skill Studio, optionally generate a skill with the configured AI service, or save their own `SKILL.md` files to their private workspace. Creators can also publish a saved skill to the paid marketplace described below.
+
+## Paid skills over x402
+
+Paid listings are priced in USDC and settled with [x402](https://x402.org), an HTTP 402 payment protocol for agents. Payment is per request; no account, card, or invoice is required.
+
+### Discover listings
+
+`GET /api/marketplace` returns `{ listings, payments }`. Each listing exposes `slug`, `name`, `summary`, `category`, `priceUsdc`, `creatorName`, and `salesCount`. Skill content is never included in listing metadata. Add `?q=<text>` to filter.
+
+### Buy and read a skill
+
+1. Request `GET /api/marketplace/<slug>/content`. A free listing, a listing you published, or one this account already bought returns `200 text/markdown` with the `SKILL.md` body.
+2. Otherwise the response is `402 Payment Required`. The base64 `PAYMENT-REQUIRED` response header and the JSON body carry the x402 `PaymentRequired` object:
+   - `accepts[0]` is the x402 v2 offer: `scheme: "exact"`, `network` (CAIP-2; AlphaCN defaults to `eip155:11155111`, Ethereum Sepolia), `amount` in USDC atomic units (500000 means 0.50 USDC), `asset` (the USDC contract), `payTo`, `maxTimeoutSeconds`, and `extra: { name, version, assetTransferMethod: "eip3009" }`.
+   - `accepts[1]` repeats the offer in x402 v1 shape (`maxAmountRequired`, legacy network name) for older clients.
+3. Build a `PaymentPayload` for the chosen requirement: sign an EIP-3009 `TransferWithAuthorization` with `to = payTo`, `value = amount`, a fresh 32-byte `nonce`, and a short `validAfter`/`validBefore` window. The shape is:
+
+```json
+{
+  "x402Version": 2,
+  "resource": { "url": "<resource url from the challenge>", "mimeType": "text/markdown" },
+  "accepted": { "…": "the chosen PaymentRequirements entry, unchanged" },
+  "payload": {
+    "signature": "0x…",
+    "authorization": {
+      "from": "0x…payer…",
+      "to": "0x…payTo…",
+      "value": "500000",
+      "validAfter": "1740672089",
+      "validBefore": "1740672154",
+      "nonce": "0x…32 bytes…"
+    }
+  }
+}
+```
+
+4. Base64-encode that JSON into the `PAYMENT-SIGNATURE` header and repeat the same request. x402 v1 clients send `X-PAYMENT` with a v1 payload instead.
+5. Success returns `200 text/markdown` with the skill body, a base64 `PAYMENT-RESPONSE` header (`success`, `transaction`, `network`, `payer`), and `X-AlphaCN-Settlement: facilitator` or `local`.
+6. Failure returns `402` with the challenge again and `PAYMENT-RESPONSE.success: false`. Its `errorReason` explains why (`invalid_payload`, `invalid_network`, `invalid_exact_evm_payload_authorization_valid_before`, `invalid_exact_evm_payload_authorization_nonce_used`, `unexpected_settle_error`, …). Never retry the same authorization; sign a new one with a fresh nonce.
+
+Where the reference clients are available — `@x402/fetch`, `@x402/axios`, or the Python `x402` package — they perform steps 2–5 automatically.
+
+### Buy for an account
+
+Send `Authorization: Bearer <session-token>` together with `PAYMENT-SIGNATURE` to record the purchase on that buyer account. The skill then stays readable with the token alone and appears in `GET /api/purchases`. Without a token the purchase is anonymous: the content is returned once and no library entry is stored.
+
+### Settlement modes
+
+`GET /api/config` reports `payments.mode` and the active `network`. Ethereum Sepolia (`eip155:11155111`) is the default; Base, Base Sepolia, and Ethereum mainnet are also registered. `facilitator` means real verification and settlement through the configured x402 facilitator. `local` is the development simulator: payload shape, amount, payee, time window, and nonce replay are enforced, but signatures are not verified and no funds move — do not treat a local settlement as a paid transaction. `disabled` means the content endpoint answers `503` for paid listings.
+
+Against a local-mode server, `npm run x402:demo -- <slug>` exercises the whole handshake. The demo signs nothing and is only meaningful there.
+
+## Roles
+
+- `buyer` — the default role. Buy skills, keep a library, and use the workspace.
+- `creator` — buyer access plus publishing: `POST /api/marketplace/listings` from a saved skill, `PATCH` and `DELETE /api/marketplace/listings/:id`, and `GET /api/creator/overview`. A signed-in buyer enables it with `POST /api/roles/creator`; an administrator can also assign it.
+- `admin` — creator access plus `/api/admin/*`, including `PATCH /api/admin/users/:id/role`.
+
+A buyer token on a creator-only route returns `403`; no valid session returns `401`. Role changes take effect for existing sessions immediately.
 
 ## Work with saved skills
 
 Saved skills are private to the authenticated account. To retrieve the current user's skills, call `GET /api/skills` with `Authorization: Bearer <session-token>`. Each returned skill includes its `id`, `name`, `markdown`, and `savedAt`. Never request or attempt to access another account's saved skills. Keep session tokens private and do not put them in URLs, logs, or generated files.
 
-To save or update a skill, call `PUT /api/skills` with the same bearer authorization and a JSON body containing `id`, `name`, and `markdown`. Skill IDs may contain letters, digits, `_`, and `-`; accounts may save up to 20 skills. `DELETE /api/skills/:id` removes a skill from the authenticated user's workspace.
+To save or update a skill, call `PUT /api/skills` with the same bearer authorization and a JSON body containing `id`, `name`, and `markdown`. Skill IDs may contain letters, digits, `_`, and `-`; accounts may save up to 20 skills. `DELETE /api/skills/:id` removes a skill from the authenticated user's workspace. Publishing a listing copies the skill's Markdown at publish time; later edits to the saved skill do not update the listing.
 
 ## Create a skill
 
@@ -35,7 +94,7 @@ To save or update a skill, call `PUT /api/skills` with the same bearer authoriza
 - `POST /api/auth/signup` and `POST /api/auth/signin` accept email and password and return an opaque session token. Do not ask users to share their passwords or paste tokens into chat.
 - Send the session token only as `Authorization: Bearer <session-token>` over HTTPS.
 - `GET /api/auth/session` validates the current session; `POST /api/auth/signout` revokes it.
-- Workspace routes require authentication and are scoped to the signed-in user. Admin routes require the admin role.
-- `GET /api/health` reports application health. `GET /api/config` reports public authentication and storage configuration; neither returns credentials.
+- Workspace routes require authentication and are scoped to the signed-in user. Creator routes require the creator or admin role; admin routes require the admin role.
+- `GET /api/health` reports application health. `GET /api/config` reports public authentication, storage, role, and payment configuration; neither returns credentials.
 
 For full endpoint behavior, consult the API reference in the project repository at `docs/api.md` and setup guidance in `README.md`.
