@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_FILTERS, COMPONENTS } from './catalog.js';
+import STARTER_SKILLS from './starter-skills.json';
 import { ComponentPreview, formatCount, Icon } from './Preview.jsx';
 import AdminDashboard from './AdminDashboard.jsx';
 import Marketplace from './Marketplace.jsx';
@@ -134,12 +135,40 @@ function Dialog({ title, subtitle, closeRef, onClose, onKeyDown, children }) {
   );
 }
 
+const ACCOUNT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/; // the server's own rule
+const PASSWORD_STRENGTH_LABELS = ['Too short', 'Fair', 'Good', 'Strong'];
+
+// The server accepts 8–128 character passwords and a plain email address; these
+// checks mirror it so a mistake is caught before the request leaves the page.
+function validateAccountFields({ email, password }) {
+  const problems = {};
+  const cleanEmail = email.trim();
+
+  if (!cleanEmail) problems.email = 'Enter the email address for this account.';
+  else if (!ACCOUNT_EMAIL_PATTERN.test(cleanEmail)) problems.email = 'Include an @ and a domain, like you@example.com.';
+  else if (cleanEmail.length > 254) problems.email = 'Use 254 characters or fewer.';
+
+  if (!password) problems.password = 'Enter your password.';
+  else if (password.length < 8) problems.password = 'Use at least 8 characters.';
+  else if (password.length > 128) problems.password = 'Use 128 characters or fewer.';
+
+  return problems;
+}
+
+function accountPasswordStrength(password) {
+  if (!password || password.length < 8) return 0;
+  const letters = /[a-zA-Z]/.test(password);
+  const others = /[^a-zA-Z]/.test(password);
+  if (password.length >= 12 && letters && others && /[^A-Za-z0-9]/.test(password)) return 3;
+  return letters && others ? 2 : 1;
+}
+
 export default function App() {
   const [category, setCategory] = useState('All');
   const [activeTab, setActiveTab] = useState('Recommended');
   const [sortOrder, setSortOrder] = useState('Recommended');
   const [query, setQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(12);
+  const [visibleLimit, setVisibleLimit] = useState(24);
   const [catalogItems, setCatalogItems] = useState(COMPONENTS);
   const [catalogError, setCatalogError] = useState('');
   const [saved, setSaved] = useState(() => new Set(readJsonList('savedComponents', (id) => typeof id === 'string' && AVAILABLE_COMPONENT_IDS.has(id))));
@@ -157,6 +186,9 @@ export default function App() {
   const [backendMessage, setBackendMessage] = useState('');
   const [session, setSession] = useState(null);
   const [accountMode, setAccountMode] = useState('sign-in');
+  const [accountFields, setAccountFields] = useState({ email: '', password: '' });
+  const [accountTouched, setAccountTouched] = useState({ email: false, password: false });
+  const [showPassword, setShowPassword] = useState(false);
   const [accountError, setAccountError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
@@ -179,6 +211,8 @@ export default function App() {
   const previousDialogRef = useRef(false);
   const importInputRef = useRef(null);
   const submissionNameRef = useRef(null);
+  const accountEmailRef = useRef(null);
+  const accountPasswordRef = useRef(null);
   const toastTimerRef = useRef(null);
 
   const matchingItems = useMemo(() => {
@@ -201,6 +235,14 @@ export default function App() {
   }, [activeTab, catalogItems, category, query, saved, sortOrder]);
   const visibleItems = matchingItems.slice(0, visibleLimit);
   const isDark = theme === 'dark';
+
+  const accountProblems = validateAccountFields(accountFields);
+  const emailProblem = accountTouched.email ? accountProblems.email || '' : '';
+  const passwordProblem = accountTouched.password ? accountProblems.password || '' : '';
+  const passwordScore = accountPasswordStrength(accountFields.password);
+  const passwordScoreLabel = accountFields.password
+    ? PASSWORD_STRENGTH_LABELS[passwordScore]
+    : '8+ characters';
 
   useEffect(() => {
     let active = true;
@@ -299,7 +341,9 @@ export default function App() {
 
   useEffect(() => {
     if (dialogType) {
-      dialogCloseRef.current?.focus();
+      // The account form opens on its first field; every other dialog on its close button.
+      const opensOnForm = dialogType === 'account' && !session;
+      (opensOnForm ? accountEmailRef.current : dialogCloseRef.current)?.focus();
     } else if (previousDialogRef.current) {
       lastTriggerRef.current?.focus();
       lastTriggerRef.current = null;
@@ -356,7 +400,7 @@ export default function App() {
 
   function changeCategory(nextCategory) {
     setCategory(nextCategory);
-    setVisibleLimit(12);
+    setVisibleLimit(24);
   }
 
   async function toggleSaved(id) {
@@ -402,18 +446,52 @@ export default function App() {
     setDialogType('submission');
   }
 
-  function openAccount(trigger) {
+  function openAccount(trigger, mode = 'sign-in') {
     if (trigger) lastTriggerRef.current = trigger;
-    setAccountMode(session ? 'account' : 'sign-in');
+    const nextMode = session ? 'account' : mode;
+    setAccountMode(nextMode);
     setAccountError('');
+    if (nextMode !== 'account') {
+      setAccountFields({ email: '', password: '' });
+      setAccountTouched({ email: false, password: false });
+      setShowPassword(false);
+    }
     setDialogType('account');
+  }
+
+  function switchAccountMode(mode) {
+    if (mode === accountMode) return;
+    setAccountMode(mode);
+    setAccountError('');
+    setAccountTouched({ email: false, password: false });
+    // Keep the address, drop the password: the two forms never share one.
+    setAccountFields((current) => ({ email: current.email, password: '' }));
+    setShowPassword(false);
+  }
+
+  function updateAccountField(field, value) {
+    setAccountFields((current) => ({ ...current, [field]: value }));
+    if (accountError) setAccountError('');
+  }
+
+  function markAccountFieldTouched(field) {
+    setAccountTouched((current) => (current[field] ? current : { ...current, [field]: true }));
   }
 
   async function handleAccountSubmit(event) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') || '').trim();
-    const password = String(form.get('password') || '');
+    if (authBusy) return;
+    const email = accountFields.email.trim();
+    const password = accountFields.password;
+    const problems = validateAccountFields({ email, password });
+
+    if (problems.email || problems.password) {
+      setAccountTouched({ email: true, password: true });
+      if (problems.email) accountEmailRef.current?.focus();
+      else accountPasswordRef.current?.focus();
+      return;
+    }
+
     setAuthBusy(true);
     setAccountError('');
 
@@ -422,6 +500,7 @@ export default function App() {
         ? await signUp(email, password)
         : await signIn(email, password);
       setSession(nextSession);
+      setAccountFields({ email: '', password: '' });
       setDialogType(null);
       showToast(accountMode === 'sign-up' ? 'Account created. Your workspace is syncing.' : 'Signed in. Your workspace is syncing.');
     } catch (error) {
@@ -475,6 +554,15 @@ export default function App() {
     const nextTheme = isDark ? 'light' : 'dark';
     setTheme(nextTheme);
     if (!saveLocalValue('marketTheme', nextTheme)) showToast('Could not save your theme preference.');
+  }
+
+  function loadStarter(starter) {
+    setPrompt(starter.prompt);
+    saveLocalValue(PROMPT_STORAGE_KEY, starter.prompt);
+    setMarkdown(starter.markdown);
+    setDraftBadge('Starter');
+    setDraftMeta(`${starter.category} · loaded from the starter library. Edit it before saving.`);
+    setSkillStatus({ message: `${starter.name} loaded into the editor. Adjust it, then save or download the file.`, state: 'success' });
   }
 
   function generateLocalDraft() {
@@ -750,7 +838,7 @@ export default function App() {
     setActiveTab('Recommended');
     setSortOrder('Recommended');
     setQuery('');
-    setVisibleLimit(12);
+    setVisibleLimit(24);
     setSortOpen(false);
   }
 
@@ -767,9 +855,18 @@ export default function App() {
         </nav>
         <div className="top-actions">
           <button className="icon-button" type="button" onClick={changeTheme} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`} title="Toggle theme"><Icon name={isDark ? 'sun' : 'moon'} /></button>
-          <button className="button account-button" type="button" onClick={(event) => openAccount(event.currentTarget)} aria-label={session?.user?.email ? `Account for ${session.user.email}` : 'Sign in to AlphaCN'} title={session?.user?.email || 'Account'}>
-            <Icon name="user" /><span className="account-label">{session?.user?.email || (backendStatus === 'loading' ? 'Loading…' : 'Sign in')}</span>
-          </button>
+          {session ? (
+            <button className="button account-button" type="button" onClick={(event) => openAccount(event.currentTarget)} aria-label={`Account for ${session.user.email}`} title={session.user.email}>
+              <Icon name="user" /><span className="account-label">{session.user.email}</span>
+            </button>
+          ) : (
+            <>
+              <button className="button account-button" type="button" onClick={(event) => openAccount(event.currentTarget, 'sign-in')} aria-label="Sign in to AlphaCN" title="Sign in">
+                <Icon name="user" /><span className="account-label">{backendStatus === 'loading' ? 'Loading…' : 'Sign in'}</span>
+              </button>
+              <button className="button register-button" type="button" onClick={(event) => openAccount(event.currentTarget, 'sign-up')} aria-label="Create an AlphaCN account" title="Create an account">Create account</button>
+            </>
+          )}
           <span className="top-separator" aria-hidden="true" />
           <button className="button dark" id="submitButton" type="button" onClick={(event) => openSubmission(event.currentTarget)} aria-label="Add a component idea"><span className="add-mark" aria-hidden="true">+</span><span className="submit-label">Add a component</span></button>
         </div>
@@ -815,10 +912,10 @@ export default function App() {
             {catalogError ? <p className="cloud-status" data-state="error" role="status">{catalogError}</p> : null}
             <div className="catalog-top">
               <div className="tabs" role="group" aria-label="Filter components">
-                {['Recommended', 'Latest', 'Popular'].map((tab) => <button key={tab} className={`tab${activeTab === tab ? ' active' : ''}`} type="button" aria-pressed={activeTab === tab} onClick={() => { setActiveTab(tab); setSortOrder('Recommended'); setVisibleLimit(12); }}>{tab}</button>)}
+                {['Recommended', 'Latest', 'Popular'].map((tab) => <button key={tab} className={`tab${activeTab === tab ? ' active' : ''}`} type="button" aria-pressed={activeTab === tab} onClick={() => { setActiveTab(tab); setSortOrder('Recommended'); setVisibleLimit(24); }}>{tab}</button>)}
               </div>
               <div className="catalog-tools">
-                <label className="search-box"><Icon name="search" /><input ref={searchRef} type="search" aria-label="Search components" placeholder="Search components..." value={query} onChange={(event) => { setQuery(event.target.value); setVisibleLimit(12); }} /><kbd className="key">/</kbd></label>
+                <label className="search-box"><Icon name="search" /><input ref={searchRef} type="search" aria-label="Search components" placeholder="Search components..." value={query} onChange={(event) => { setQuery(event.target.value); setVisibleLimit(24); }} /><kbd className="key">/</kbd></label>
                 <div className="sort-wrap" ref={sortWrapRef}>
                   <button className="select-button" type="button" aria-haspopup="true" aria-expanded={sortOpen} onClick={() => setSortOpen((open) => !open)}><Icon name="sliders" /><span>{sortOrder === 'Recommended' ? 'Sort by' : sortOrder}</span><Icon name="chevron" /></button>
                   <div className={`sort-menu${sortOpen ? ' open' : ''}`} role="group" aria-label="Sort order" hidden={!sortOpen}>
@@ -829,8 +926,8 @@ export default function App() {
             </div>
             <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span><span>{backendStatus === 'ready' && !catalogError ? 'Shared catalog' : 'Sample catalog'}</span></div>
             {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} onDownload={downloadComponent} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
-            <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 6)}>Load more components</button> : null}</div>
-            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices. Without an account, they stay in this browser.'}</p>
+            <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 12)}>Load more components</button> : null}</div>
+            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : <>Saved work stays in this browser until you <button className="inline-link" type="button" onClick={(event) => openAccount(event.currentTarget, 'sign-in')}>sign in</button> or <button className="inline-link" type="button" onClick={(event) => openAccount(event.currentTarget, 'sign-up')}>create an account</button>.</>}</p>
             <div className="catalog-imprint"><span className="imprint-lockup" role="img" aria-label="AlphaCN" /><span className="imprint-caption">Illustrative catalogue<br />Standalone HTML snapshots</span></div>
           </section>
         </div>
@@ -841,6 +938,8 @@ export default function App() {
           <div className="skill-intro"><div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow once. Skill Studio drafts a portable <code>SKILL.md</code> with frontmatter, steps, and checks. Edit it here, then keep it on this device or in your account.</p></div><span className="skill-format">For SKILL.md-compatible agents</span></div>
           <div className="skill-layout">
             <section className="skill-builder" aria-label="Local and AI skill builder">
+              <div className="starter-head"><span>Starter library</span><small>{STARTER_SKILLS.length} ready-made skills · one click loads the prompt and the file</small></div>
+              <div className="starter-list">{STARTER_SKILLS.map((starter) => <button key={starter.id} className="starter" type="button" onClick={() => loadStarter(starter)}><b>{starter.name}</b><small>{starter.category}</small></button>)}</div>
               <label className="field-label" htmlFor="skillPrompt">What should your coding agent do?</label>
               <textarea id="skillPrompt" rows="5" maxLength="3000" placeholder="Example: Review React pull requests for accessibility. Check keyboard support, labels, focus states, and contrast, then report actionable findings." value={prompt} onChange={(event) => { setPrompt(event.target.value); saveLocalValue(PROMPT_STORAGE_KEY, event.target.value); }} />
               <div className="prompt-examples"><span>Try:</span>{PROMPT_EXAMPLES.map(([label, example]) => <button key={label} type="button" className="prompt-chip" onClick={() => { setPrompt(example); saveLocalValue(PROMPT_STORAGE_KEY, example); setSkillStatus({ message: 'Example prompt loaded. Edit it to fit your workflow.', state: '' }); }}>{label}</button>)}</div>
@@ -876,15 +975,39 @@ export default function App() {
             <div className="analysis-activity" data-state={analysisConnection}><span className="analysis-indicator" aria-hidden="true" />Live analysis updates: {analysisConnection}</div>
             <div className="submission-actions"><button className="button dark" type="button" onClick={signOut} disabled={authBusy}>{authBusy ? 'Signing out…' : 'Sign out'}</button></div>
           </> : <>
-            <p className="account-copy">{accountMode === 'sign-up' ? 'Create an account with your email address and a password.' : 'Sign in to access your saved favorites, skills, and ideas.'}</p>
-            <form className="account-form" onSubmit={handleAccountSubmit} aria-busy={authBusy}>
-              <label className="field-label" htmlFor="accountEmail">Email<input id="accountEmail" name="email" type="email" autoComplete="email" spellCheck={false} required maxLength="254" /></label>
-              <label className="field-label" htmlFor="accountPassword">Password<input id="accountPassword" name="password" type="password" autoComplete={accountMode === 'sign-up' ? 'new-password' : 'current-password'} required minLength="8" maxLength="128" /></label>
-              {accountMode === 'sign-up' ? <p className="account-copy">Email verification and password-reset email are not configured. Keep your password safe.</p> : null}
+            <div className="tabs auth-tabs" role="group" aria-label="Account access">
+              <button className={`tab${accountMode === 'sign-in' ? ' active' : ''}`} type="button" aria-pressed={accountMode === 'sign-in'} onClick={() => switchAccountMode('sign-in')}>Sign in</button>
+              <button className={`tab${accountMode === 'sign-up' ? ' active' : ''}`} type="button" aria-pressed={accountMode === 'sign-up'} onClick={() => switchAccountMode('sign-up')}>Create account</button>
+            </div>
+            <p className="auth-lede">{accountMode === 'sign-up' ? 'One workspace for every browser you use. Favorites, saved skills, and component ideas follow the account.' : 'Pick up where you left off. Your favorites, saved skills, and ideas are waiting on this account.'}</p>
+            <form className="account-form" onSubmit={handleAccountSubmit} noValidate aria-busy={authBusy}>
+              <div className="field-block">
+                <label className="field-label" htmlFor="accountEmail">Email</label>
+                <input ref={accountEmailRef} id="accountEmail" name="email" type="email" inputMode="email" autoComplete="email" spellCheck={false} required maxLength="254" placeholder="you@example.com" value={accountFields.email} aria-invalid={emailProblem ? 'true' : undefined} aria-describedby={emailProblem ? 'accountEmailError' : undefined} onChange={(event) => updateAccountField('email', event.target.value)} onBlur={() => markAccountFieldTouched('email')} />
+                {emailProblem ? <p className="field-error" id="accountEmailError" role="alert">{emailProblem}</p> : null}
+              </div>
+              <div className="field-block">
+                <div className="field-head">
+                  <label className="field-label" htmlFor="accountPassword">Password</label>
+                  <span className="field-hint">{accountMode === 'sign-up' ? 'A passphrase is stronger' : '8–128 characters'}</span>
+                </div>
+                <div className="password-field">
+                  <input ref={accountPasswordRef} id="accountPassword" name="password" type={showPassword ? 'text' : 'password'} autoComplete={accountMode === 'sign-up' ? 'new-password' : 'current-password'} required minLength="8" maxLength="128" value={accountFields.password} aria-invalid={passwordProblem ? 'true' : undefined} aria-describedby={passwordProblem ? 'accountPasswordError' : undefined} onChange={(event) => updateAccountField('password', event.target.value)} onBlur={() => markAccountFieldTouched('password')} />
+                  <button className="password-toggle" type="button" aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? 'Hide' : 'Show'}</button>
+                </div>
+                {passwordProblem ? <p className="field-error" id="accountPasswordError" role="alert">{passwordProblem}</p> : null}
+                {accountMode === 'sign-up' ? <div className="password-meter" data-strength={passwordScore}><span className="password-meter-bars" aria-hidden="true">{[0, 1, 2].map((index) => <span key={index} data-on={index < passwordScore} />)}</span><span className="password-meter-label" role="status">{passwordScoreLabel}</span></div> : null}
+              </div>
               {accountError ? <p className="account-error" role="alert">{accountError}</p> : null}
-              <div className="submission-actions"><button className="button dark" type="submit" disabled={authBusy} aria-busy={authBusy}>{authBusy ? 'Working…' : accountMode === 'sign-up' ? 'Create account' : 'Sign in'}</button></div>
+              <div className="auth-actions">
+                <button className="button dark auth-submit" type="submit" disabled={authBusy} aria-busy={authBusy}>{authBusy ? (accountMode === 'sign-up' ? 'Creating account…' : 'Signing in…') : accountMode === 'sign-up' ? 'Create account' : 'Sign in'}</button>
+              </div>
             </form>
-            <div className="account-links">{accountMode === 'sign-in' ? <button className="text-link" type="button" onClick={() => { setAccountMode('sign-up'); setAccountError(''); }}>Create an account</button> : <button className="text-link" type="button" onClick={() => { setAccountMode('sign-in'); setAccountError(''); }}>Back to sign in</button>}</div>
+            {accountMode === 'sign-up' ? <ul className="auth-benefits">
+              <li>Favorites, saved skills, and component ideas on every device.</li>
+              <li>New accounts start as a buyer; become a creator from the Marketplace.</li>
+              <li>Email verification and password reset are not configured, so keep your password safe.</li>
+            </ul> : <p className="auth-foot">Password reset is not configured. An administrator can update a password on the server.</p>}
           </>}
         </div>
       </Dialog> : null}
