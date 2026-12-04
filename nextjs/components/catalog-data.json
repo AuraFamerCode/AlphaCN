@@ -1,0 +1,41 @@
+{
+  "components": [
+    { "id": "bento-dashboard", "name": "Bento dashboard", "category": "Dashboard", "description": "A modular dashboard layout with useful widgets.", "author": "shadcn", "initials": "S", "downloads": 2840, "likes": 218, "updated": 12, "kind": "block", "type": "bento", "tag": "New" },
+    { "id": "command-menu", "name": "Command menu", "category": "Navigation", "description": "A keyboard-first command menu for your app.", "author": "maria.codes", "initials": "M", "downloads": 1960, "likes": 146, "updated": 8, "type": "command" },
+    { "id": "sign-in-card", "name": "Sign in card", "category": "Forms", "description": "A simple, welcoming sign-in experience.", "author": "linear", "initials": "L", "downloads": 1730, "likes": 132, "updated": 15, "type": "signin" },
+    { "id": "analytics-chart", "name": "Analytics overview", "category": "Data display", "description": "A clean stats grid with a weekly activity chart.", "author": "ari.dev", "initials": "A", "downloads": 1480, "likes": 109, "updated": 3, "type": "chart", "tag": "New" },
+    { "id": "sidebar-shell", "name": "Sidebar navigation", "category": "Navigation", "description": "Responsive app shell with collapsible navigation.", "author": "shadcn", "initials": "S", "downloads": 2540, "likes": 194, "updated": 7, "kind": "block", "type": "sidebar" },
+    { "id": "pricing-table", "name": "Pricing comparison", "category": "Commerce", "description": "Clear plans with a highlighted popular tier.", "author": "daniel", "initials": "D", "downloads": 1290, "likes": 98, "updated": 23, "kind": "block", "type": "pricing" },
+    { "id": "calendar-view", "name": "Calendar view", "category": "Productivity", "description": "Monthly calendar with an at-a-glance schedule.", "author": "emily.dev", "initials": "E", "downloads": 1060, "likes": 86, "updated": 4, "type": "calendar" },
+    { "id": "kanban-board", "name": "Kanban board", "category": "Productivity", "description": "A lightweight board for keeping work moving.", "author": "jules", "initials": "J", "downloads": 980, "likes": 81, "updated": 18, "type": "kanban" },
+    { "id": "checkout-form", "name": "Checkout form", "category": "Commerce", "description": "A tidy, two-column checkout for your store.", "author": "maria.codes", "initials": "M", "downloads": 867, "likes": 70, "updated": 29, "kind": "block", "type": "checkout" },
+    { "id": "data-table", "name": "Data table", "category": "Data display", "description": "A flexible table with selection and status.", "author": "shadcn", "initials": "S", "downloads": 3110, "likes": 237, "updated": 6, "type": "table" },
+    { "id": "music-player", "name": "Music player", "category": "Dashboard", "description": "A minimal player with a crisp album preview.", "author": "ari.dev", "initials": "A", "downloads": 750, "likes": 64, "updated": 11, "type": "music" },
+    { "id": "file-upload", "name": "File upload", "category": "Forms", "description": "A drag-and-drop dropzone with file details.", "author": "daniel", "initials": "D", "downloads": 680, "likes": 53, "updated": 19, "type": "upload" },
+    { "id": "toast-stack", "name": "Toast notifications", "category": "Feedback", "description": "A compact notification stack with clear status.", "author": "riley.dev", "initials": "R", "downloads": 645, "likes": 49, "updated": 2, "type": "toast", "tag": "New" },
+    { "id": "profile-menu", "name": "Profile dropdown", "category": "Navigation", "description": "A dropdown menu for account links and sign out.", "author": "ella.ui", "initials": "E", "downloads": 590, "likes": 46, "updated": 5, "type": "profile" },
+    { "id": "confirmation-dialog", "name": "Confirmation dialog", "category": "Overlays", "description": "A focused prompt for important decisions.", "author": "sam.codes", "initials": "S", "downloads": 525, "likes": 42, "updated": 9, "type": "dialog" },
+    { "id": "activity-feed", "name": "Activity feed", "category": "Data display", "description": "A readable timeline for team updates.", "author": "ari.dev", "initials": "A", "downloads": 470, "likes": 38, "updated": 1, "type": "activity", "tag": "New" },
+    { "id": "team-avatars", "name": "Team avatar group", "category": "Productivity", "description": "A friendly way to show people on a project.", "author": "jules", "initials": "J", "downloads": 420, "likes": 34, "updated": 13, "type": "avatars" },
+    { "id": "breadcrumb-trail", "name": "Breadcrumb trail", "category": "Navigation", "description": "Compact page context for nested routes.", "author": "maria.codes", "initials": "M", "downloads": 385, "likes": 31, "updated": 16, "type": "breadcrumb" },
+    { "id": "filter-toolbar", "name": "Filter toolbar", "category": "Data display", "description": "Search, status filters, and view controls in one place.", "author": "daniel", "initials": "D", "downloads": 330, "likes": 27, "updated": 10, "type": "filters" },
+    { "id": "empty-inbox", "name": "Empty inbox state", "category": "Feedback", "description": "A helpful first-run state with a clear next step.", "author": "ella.ui", "initials": "E", "downloads": 290, "likes": 23, "updated": 14, "type": "empty" },
+    { "id": "midnight-theme", "name": "Midnight dashboard theme", "category": "Themes", "description": "A polished dark palette for analytics dashboards.", "author": "riley.dev", "initials": "R", "downloads": 265, "likes": 21, "updated": 17, "type": "bento" },
+    { "id": "studio-theme", "name": "Studio workspace theme", "category": "Themes", "description": "A crisp neutral workspace with warm accent details.", "author": "sam.codes", "initials": "S", "downloads": 210, "likes": 18, "updated": 20, "type": "sidebar" }
+  ],
+  "categoryFilters": [
+    { "name": "All", "label": "All components", "icon": "grid" },
+    { "name": "Popular", "label": "Popular", "icon": "flame" },
+    { "name": "Blocks", "label": "Blocks", "icon": "layers" },
+    { "name": "Saved", "label": "Saved", "icon": "bookmark" },
+    { "name": "Dashboard", "label": "Dashboard", "icon": "dashboard" },
+    { "name": "Forms", "label": "Forms", "icon": "file" },
+    { "name": "Navigation", "label": "Navigation", "icon": "panel" },
+    { "name": "Commerce", "label": "Commerce", "icon": "bag" },
+    { "name": "Data display", "label": "Data display", "icon": "chart" },
+    { "name": "Productivity", "label": "Productivity", "icon": "list" },
+    { "name": "Feedback", "label": "Feedback", "icon": "message" },
+    { "name": "Overlays", "label": "Overlays", "icon": "window" },
+    { "name": "Themes", "label": "Themes", "icon": "palette" }
+  ]
+}

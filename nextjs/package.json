@@ -1,0 +1,25 @@
+{
+  "name": "alphacn-next",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "build": "next build",
+    "start": "NODE_ENV=production node server.js",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "test": "node --test tests/*.test.js",
+    "x402:demo": "node scripts/x402-demo.mjs",
+    "preview": "npm run build && NODE_ENV=production node server.js"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "next": "15.5.29",
+    "prisma": "6.19.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "ws": "8.23.1"
+  }
+}

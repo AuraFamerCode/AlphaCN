@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  role         String         @default("buyer")
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  sessions     Session[]
+  favorites    Favorite[]
+  skills       Skill[]
+  ideas        Idea[]
+  analysisJobs AnalysisJob[]
+  listings     Listing[]
+  purchases    Purchase[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Favorite {
+  userId      String
+  componentId String
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, componentId])
+  @@index([componentId])
+}
+
+model Skill {
+  userId  String
+  id      String
+  name    String
+  markdown String
+  savedAt DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, savedAt])
+}
+
+model Idea {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  url       String
+  nameKey   String
+  urlKey    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, nameKey, urlKey])
+  @@index([userId, createdAt])
+}
+
+model AnalysisJob {
+  id        String   @id @default(uuid())
+  userId    String
+  kind      String
+  status    String
+  message   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@index([status])
+}
+
+
+model Listing {
+  id            String     @id @default(uuid())
+  creatorId     String
+  slug          String     @unique
+  name          String
+  summary       String
+  category      String     @default("General")
+  priceMicros   Int        @default(0)
+  payoutAddress String?
+  creatorName   String
+  skillMarkdown String
+  status        String     @default("published")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  creator       User       @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  purchases     Purchase[]
+  payments      Payment[]
+
+  @@index([creatorId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Purchase {
+  id           String   @id @default(uuid())
+  listingId    String
+  buyerId      String?
+  payerAddress String?
+  amountMicros Int
+  network      String
+  transaction  String?
+  createdAt    DateTime @default(now())
+  listing      Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer        User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+
+  @@index([listingId, createdAt])
+  @@index([buyerId, createdAt])
+}
+
+model Payment {
+  id           String    @id @default(uuid())
+  network      String
+  nonce        String
+  payer        String
+  amountMicros Int
+  listingId    String?
+  status       String    @default("pending")
+  settlement   String?
+  transaction  String?
+  createdAt    DateTime  @default(now())
+  settledAt    DateTime?
+  listing      Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  @@unique([network, nonce])
+  @@index([status, createdAt])
+  @@index([listingId])
+}
