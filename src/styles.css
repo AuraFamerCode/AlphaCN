@@ -299,14 +299,6 @@ a { color: inherit; text-decoration: none; }
 
 .account-button { max-width: 220px; }
 .account-label { overflow: hidden; max-width: 150px; text-overflow: ellipsis; white-space: nowrap; }
-.register-button { padding: 0 14px; }
-
-/* the header keeps one account action on narrow screens; registration also
-   lives in the account dialog and in the catalog footer */
-@media (max-width: 1000px) {
-  .register-button { display: none; }
-}
-
 .inline-link {
   padding: 0;
   border: 0;
@@ -369,21 +361,6 @@ a { color: inherit; text-decoration: none; }
   font-family: var(--font-mono);
   font-size: 12.5px;
   letter-spacing: -.01em;
-}
-
-.hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-top: 24px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.hero-meta span + span {
-  margin-left: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--rule-strong);
 }
 
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
@@ -504,8 +481,6 @@ a { color: inherit; text-decoration: none; }
   font-variant-numeric: tabular-nums;
 }
 
-.side-promo { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--rule); }
-
 .promo-icon {
   display: grid;
   place-items: center;
@@ -518,9 +493,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 .promo-icon .icon { width: 13px; height: 13px; }
-.side-promo strong { display: block; font-size: 12.5px; font-weight: 500; }
-.side-promo p { margin: 5px 0 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
-
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -866,41 +838,6 @@ a { color: inherit; text-decoration: none; }
   line-height: 1.65;
 }
 
-/* Imprint: the full lockup, set like a publisher's mark at the foot of the
-   catalogue. */
-.catalog-imprint {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--rule-soft);
-}
-
-.imprint-lockup {
-  width: 152px;
-  height: 57px;
-  flex: none;
-  background: url("/alphacn-lockup.png") left center / contain no-repeat;
-}
-
-.imprint-caption {
-  color: var(--subtle);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 1.6;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-
-:root.dark-mode .imprint-lockup { background-image: url("/alphacn-lockup-inverse.png"); }
-
-@media (max-width: 430px) {
-  .catalog-imprint { gap: 12px; }
-  .imprint-lockup { width: 124px; height: 47px; }
-  .imprint-caption { font-size: 9.5px; letter-spacing: .1em; }
-}
-
 .starter-head {
   display: flex;
   align-items: baseline;
@@ -989,16 +926,6 @@ a { color: inherit; text-decoration: none; }
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: -.01em;
-}
-
-.skill-format {
-  flex: none;
-  padding: 6px 10px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--r-sm);
-  color: var(--graphite);
-  font-size: 11.5px;
-  white-space: nowrap;
 }
 
 .skill-layout {
@@ -1188,8 +1115,6 @@ a { color: inherit; text-decoration: none; }
 .local-data-tools p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
 .local-data-actions { display: flex; gap: 8px; }
 .backup-status { grid-column: 1 / -1; margin: 0; font-size: 12px; }
-.skill-storage-note { margin: 16px 0 0; color: var(--subtle); font-size: 12px; }
-
 /* ----------------------------------------------------------------- dialogs */
 
 .backdrop {
@@ -2034,7 +1959,7 @@ a { color: inherit; text-decoration: none; }
   .specimen-plate { height: 150px; }
   .market-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 24px; }
   .sidebar { padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
-  .side-heading, .side-promo { display: none; }
+  .side-heading { display: none; }
   .side-list,
   .side-list.categories {
     flex-direction: row;
@@ -2054,7 +1979,6 @@ a { color: inherit; text-decoration: none; }
   .side-count { display: none; }
   .skill-intro { display: block; }
   .skill-intro h2 { max-width: none; }
-  .skill-format { display: inline-block; margin-top: 12px; }
   .skill-layout { grid-template-columns: minmax(0, 1fr); }
   .skill-result textarea { min-height: 300px; }
   .local-data-tools { grid-template-columns: minmax(0, 1fr); }
@@ -2078,8 +2002,6 @@ a { color: inherit; text-decoration: none; }
   #submitButton { width: 42px; padding: 0; }
   .account-button { width: 42px; max-width: 42px; padding: 0; }
   .account-label { display: none; }
-  .hero-meta { flex-direction: column; align-items: flex-start; gap: 6px; }
-  .hero-meta span + span { margin-left: 0; padding-left: 0; border-left: 0; }
   .hero-actions { width: 100%; }
   .hero-actions .button { flex: 1 1 auto; }
   .component-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; }

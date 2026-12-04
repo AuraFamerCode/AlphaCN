@@ -168,14 +168,14 @@ export default function App() {
   const [analysisConnection, setAnalysisConnection] = useState('disconnected');
   const [adminSocketRevision, setAdminSocketRevision] = useState(0);
   const [skillStatus, setSkillStatus] = useState({ message: 'Create a local starter draft, or sign in to save it across devices.', state: '' });
-  const [draftMeta, setDraftMeta] = useState('Your draft will appear here.');
+  const [draftMeta, setDraftMeta] = useState('');
   const [draftBadge, setDraftBadge] = useState('Draft');
   const [generating, setGenerating] = useState(false);
   const [submissionName, setSubmissionName] = useState('');
   const [submissionUrl, setSubmissionUrl] = useState('');
   const [submissionError, setSubmissionError] = useState('');
   const [submissionBusy, setSubmissionBusy] = useState(false);
-  const [backupStatus, setBackupStatus] = useState({ message: 'Export a backup to keep a portable copy of your work.', state: '' });
+  const [backupStatus, setBackupStatus] = useState({ message: '', state: '' });
   const searchRef = useRef(null);
   const sortWrapRef = useRef(null);
   const dialogCloseRef = useRef(null);
@@ -775,7 +775,6 @@ export default function App() {
           <a className={activeNav === 'components' ? 'active' : ''} href="#catalog" aria-current={activeNav === 'components' ? 'page' : undefined} onClick={() => { setActiveNav('components'); changeCategory('All'); }}>Components</a>
           <a className={activeNav === 'marketplace' ? 'active' : ''} href="#marketplace" aria-current={activeNav === 'marketplace' ? 'page' : undefined} onClick={() => setActiveNav('marketplace')}>Marketplace</a>
           <a className={activeNav === 'skills' ? 'active' : ''} href="#skill-lab" aria-current={activeNav === 'skills' ? 'page' : undefined} onClick={() => setActiveNav('skills')}>Skill Studio</a>
-          <a className={activeNav === 'about' ? 'active' : ''} href="#about" aria-current={activeNav === 'about' ? 'page' : undefined} onClick={() => setActiveNav('about')}>About</a>
           {session?.user?.role === 'admin' ? <a className={activeNav === 'dashboard' ? 'active' : ''} href="#admin-dashboard" aria-current={activeNav === 'dashboard' ? 'page' : undefined} onClick={() => setActiveNav('dashboard')}>Dashboard</a> : null}
         </nav>
         <div className="top-actions">
@@ -794,7 +793,6 @@ export default function App() {
             <p className="eyebrow"><Icon name="spark" className="icon spark" />A catalog and workbench for coding agents</p>
             <h1 id="page-title">Find the pattern. Keep the skill.</h1>
             <p className="hero-lede">Browse illustrative interface patterns, save the ones worth reusing, and turn a repeatable workflow into a portable <code>SKILL.md</code> your agent can run.</p>
-            <div className="hero-meta" aria-label="Product details"><span>{catalogItems.length} catalog previews</span><span>{session ? 'Synced to your account' : 'Browser-only until sign in'}</span><span>Standalone HTML downloads</span></div>
             <div className="hero-actions"><a className="button dark" href="#catalog"><Icon name="list" />Explore components</a><a className="button" href="#skill-lab"><Icon name="spark" />Open Skill Studio</a></div>
           </div>
           <div className="specimen-rack" role="group" aria-label="Sample catalog previews">
@@ -806,12 +804,12 @@ export default function App() {
             ))}
           </div>
         </section>
-        {backendMessage ? <p className="cloud-status" data-state={session ? 'error' : ''} role="status">{backendMessage}</p> : null}
+        {backendStatus === 'error' && backendMessage ? <p className="cloud-status" data-state="error" role="status">{backendMessage}</p> : null}
         {session && accountLoading ? <p className="cloud-status" role="status">Loading your shared workspace…</p> : null}
         {session?.user?.role === 'admin' ? <AdminDashboard accessToken={session.access_token} currentUserId={session.user.id} socketRevision={adminSocketRevision} connection={analysisConnection} /> : null}
 
         <div className="market-layout" id="catalog">
-          <aside className="sidebar" aria-label="Marketplace categories">
+          <aside className="sidebar" aria-label="Catalog categories">
             <p className="side-heading">Browse</p>
             <div className="side-list">
               {CATEGORY_FILTERS.slice(0, 4).map((filter) => <CategoryButton key={filter.name} filter={filter} active={category === filter.name} count={filter.name === 'All' ? catalogItems.length : filter.name === 'Saved' ? saved.size : null} onClick={() => changeCategory(filter.name)} />)}
@@ -820,11 +818,10 @@ export default function App() {
             <div className="side-list categories">
               {CATEGORY_FILTERS.slice(4).map((filter) => <CategoryButton key={filter.name} filter={filter} active={category === filter.name} onClick={() => changeCategory(filter.name)} />)}
             </div>
-            <div className="side-promo"><span className="promo-icon"><Icon name="spark" /></span><strong>Illustrative listings</strong><p>Every entry is a sample preview. Downloads are standalone HTML snapshots, not original source.</p><a href="#about" className="text-link">What&rsquo;s included <Icon name="arrow" /></a></div>
           </aside>
 
           <section className="catalog" aria-label="Components">
-            <div className="catalog-heading"><h2>Component catalog</h2><p>Open a pattern to see it at scale, save the ones worth keeping, and download a standalone HTML snapshot of any plate.</p></div>
+            <div className="catalog-heading"><h2>Component catalog</h2><p>Open a pattern at scale, save the ones worth keeping, or download a preview.</p></div>
             {catalogError ? <p className="cloud-status" data-state="error" role="status">{catalogError}</p> : null}
             <div className="catalog-top">
               <div className="tabs" role="group" aria-label="Filter components">
@@ -840,18 +837,17 @@ export default function App() {
                 </div>
               </div>
             </div>
-            <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span><span>{backendStatus === 'ready' && !catalogError ? 'Shared catalog' : 'Sample catalog'}</span></div>
+            <div className="result-summary"><span>Showing <strong>{visibleItems.length}</strong> {visibleItems.length === 1 ? 'component' : 'components'}</span></div>
             {visibleItems.length ? <div className="component-grid" aria-live="polite">{visibleItems.map((component) => <ComponentCard key={component.id} component={component} isSaved={saved.has(component.id)} onToggleSave={toggleSaved} onOpen={openDetail} onDownload={downloadComponent} />)}</div> : <div className="empty-state"><span className="promo-icon"><Icon name="search" /></span><strong>No components found</strong><p>Try a different search or reset your filters.</p><button className="button small" type="button" onClick={resetFilters}>Reset filters</button></div>}
             <div className="catalog-footer">{visibleItems.length < matchingItems.length ? <button className="button load-more" type="button" onClick={() => setVisibleLimit((limit) => limit + 12)}>Load more components</button> : null}</div>
-            <p className="footer-note" id="about">Catalog entries and engagement counts are illustrative. Downloadable files are standalone HTML snapshots; original component source is not available yet. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices. Without an account, they stay in this browser.'}</p>
-            <div className="catalog-imprint"><span className="imprint-lockup" role="img" aria-label="AlphaCN" /><span className="imprint-caption">Illustrative catalogue<br />Standalone HTML snapshots</span></div>
+            <p className="footer-note">Catalog entries and engagement counts are illustrative; downloads are standalone HTML snapshots. {session ? 'Your favorites are saved to your account.' : 'Sign in to sync favorites across devices; until then they stay in this browser.'}</p>
           </section>
         </div>
 
         <Marketplace session={session} skills={skills} onRoleChange={handleRoleChange} onToast={showToast} />
 
         <section className="skill-studio" id="skill-lab" aria-labelledby="skill-heading">
-          <div className="skill-intro"><div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow once. Skill Studio drafts a portable <code>SKILL.md</code> with frontmatter, steps, and checks. Edit it here, then keep it on this device or in your account.</p></div><span className="skill-format">For SKILL.md-compatible agents</span></div>
+          <div className="skill-intro"><div><h2 id="skill-heading">Turn repeatable work into a reusable skill.</h2><p>Describe a workflow once. Skill Studio drafts a portable <code>SKILL.md</code> with frontmatter, steps, and checks. Edit it here, then keep it on this device or in your account.</p></div></div>
           <div className="skill-layout">
             <section className="skill-builder" aria-label="Local and AI skill builder">
               <div className="starter-head"><span>Starter library</span><small>{STARTER_SKILLS.length} ready-made skills · one click loads the prompt and the file</small></div>
@@ -865,13 +861,12 @@ export default function App() {
             </section>
             <section className="skill-result" aria-label="Generated skill editor">
               <div className="skill-result-head"><div><strong>SKILL.md</strong><span>{draftMeta}</span></div><span className="draft-badge">{draftBadge}</span></div>
-              <textarea value={markdown} onChange={(event) => { setMarkdown(event.target.value); setDraftBadge('Unsaved'); setDraftMeta('Edits are kept in this draft until you save.'); }} rows="18" aria-label="Edit generated SKILL.md" spellCheck="false" placeholder="Your SKILL.md content will appear here. Edit it before saving or downloading." />
+              <textarea value={markdown} onChange={(event) => { setMarkdown(event.target.value); setDraftBadge('Unsaved'); setDraftMeta('Edits are kept in this draft until you save.'); }} rows="18" aria-label="Edit generated SKILL.md" spellCheck="false" placeholder="Write or paste a SKILL.md draft." />
               <div className="skill-result-actions"><button className="button small" type="button" disabled={!markdown.trim() || Boolean(session && accountLoading)} onClick={saveSkill}>{session ? 'Save to account' : 'Save on this device'}</button><button className="button dark small" type="button" disabled={!markdown.trim()} onClick={() => { const blob = new Blob([`${markdown.trim()}\n`], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = safeSkillFilename(markdown); document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 0); setSkillStatus({ message: 'SKILL.md downloaded.', state: 'success' }); }}>Download SKILL.md</button></div>
               <div className="saved-skills" aria-live="polite"><span className="saved-skills-label">{session ? 'Saved to your account' : 'Saved on this device'}</span><div className="saved-skill-list">{skills.length ? skills.map((skill) => <div className="saved-skill-item" key={skill.id}><button className="saved-skill-open" type="button" onClick={() => loadSkill(skill)}>{skill.name}</button><button className="saved-skill-delete" type="button" aria-label={`Delete ${skill.name}`} onClick={() => deleteSkill(skill.id)}>Delete</button></div>) : <p className="saved-empty">No saved skills yet. Create a draft to get started.</p>}</div></div>
             </section>
           </div>
-          <section className="local-data-tools" aria-labelledby="backup-heading"><div><strong id="backup-heading">Keep a copy of your work</strong><p>Export or restore favorites, skills, ideas, prompts, and preferences. Imports merge with your current workspace.</p></div><div className="local-data-actions"><button className="button small" type="button" onClick={exportBackup}>Export backup</button><button className="button small" type="button" onClick={() => importInputRef.current?.click()}>Import backup</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={importBackup} /></div><p className="backup-status" data-state={backupStatus.state} role="status" aria-live="polite">{backupStatus.message}</p></section>
-          <p className="skill-storage-note">{session ? 'Favorites, skills, and ideas sync to your account. Prompts and theme preferences stay in this browser.' : 'Sign in to sync favorites, skills, and ideas across devices. Until then, saved work stays in this browser; keep an exported backup.'}</p>
+          <section className="local-data-tools" aria-labelledby="backup-heading"><div><strong id="backup-heading">Keep a copy of your work</strong><p>Export favorites, skills, ideas, prompts, and preferences, or import a backup. Imports merge.</p></div><div className="local-data-actions"><button className="button small" type="button" onClick={exportBackup}>Export backup</button><button className="button small" type="button" onClick={() => importInputRef.current?.click()}>Import backup</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={importBackup} /></div>{backupStatus.message ? <p className="backup-status" data-state={backupStatus.state} role="status" aria-live="polite">{backupStatus.message}</p> : null}</section>
         </section>
       </main>
 

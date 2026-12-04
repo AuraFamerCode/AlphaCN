@@ -33,7 +33,7 @@ async function readSkill(slug, token) {
 function paymentModeCopy(payments) {
   if (!payments) return 'Checking payment configuration…';
   if (payments.mode === 'facilitator') return `Payments settle through the configured x402 facilitator on ${payments.network}.`;
-  if (payments.mode === 'local') return 'Local settlement simulator: challenges and payloads are validated, but no funds move. Set X402_FACILITATOR_URL for on-chain settlement.';
+  if (payments.mode === 'local') return 'Test mode: payments are validated, but no funds move.';
   return 'Payments are disabled on this server. Free listings still open normally.';
 }
 
