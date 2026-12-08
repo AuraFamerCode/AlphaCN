@@ -38,6 +38,10 @@ The Express development server starts Vite middleware and listens on `http://loc
 npm run dev -- --port 3000
 ```
 
+### Let an agent do the setup
+
+[docs/agent-setup.md](docs/agent-setup.md) holds one block to paste into a coding agent — [CC], Codex, Cursor, or anything that can run shell commands. The agent installs dependencies, writes `.env.local` with a generated admin password, applies migrations, runs the tests and the build, starts the server, and checks `/api/health` and `/api/catalog` before reporting the URL back. The same document lists the commands, a failure table, and the equivalent setup for `nextjs/`.
+
 Create a root `.env.local` file for server settings. It is ignored by Git:
 
 ```dotenv
@@ -179,6 +183,7 @@ It reads its own `.env.local`, defaults to port `3000`, and can run beside this 
 
 ## Detailed documentation
 
+- [Agent-assisted setup](docs/agent-setup.md): one block to paste, the same commands by hand, and a failure table
 - [Architecture and data flow](docs/architecture.md)
 - [HTTP and WebSocket API reference](docs/api.md)
 - [Agent skill usage instructions](public/llm.txt), served at `/llm.txt`
@@ -204,6 +209,7 @@ The application requires a server runtime; it is not a static-only deployment. S
 
 ```text
 .
+├── .env.example                        Environment template; copy to .env.local
 ├── server.js                          Process entry point and development/production hosting
 ├── server/
 │   ├── app.js                          Express API routes and middleware
@@ -220,6 +226,10 @@ The application requires a server runtime; it is not a static-only deployment. S
 ├── prisma/
 │   ├── schema.prisma                   SQLite data models and relations
 │   └── migrations/                     Versioned database migrations
+├── docs/
+│   ├── agent-setup.md                  Paste-and-go setup for a coding agent
+│   ├── api.md                          HTTP and WebSocket reference
+│   └── architecture.md                 Data flow and deployment shape
 ├── public/
 │   ├── llm.txt                          Agent guidance, served at /llm.txt
 │   ├── alphacn-mark.png                 Logo mark for the top bar (light)

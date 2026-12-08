@@ -34,6 +34,8 @@ That starts the custom `server.js`, which boots Next in development mode and lis
 npm run dev -- --port 4000
 ```
 
+To let a coding agent do the whole setup — dependencies, `.env.local` with a generated admin password, migrations, tests, build, and a start with checks — paste the block in [../docs/agent-setup.md](../docs/agent-setup.md) and add: *"Do the same setup in `nextjs/`, using its own package.json and `.env.example`, and serve it on port 3000."*
+
 Create a root `.env.local` in **this** folder for local settings; it is ignored by Git:
 
 ```dotenv

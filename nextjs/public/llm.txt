@@ -2,6 +2,10 @@
 
 AlphaCN is a component-pattern catalog and workspace for reusable coding-agent skills. The catalog is illustrative: its entries are preview examples, not verified source packages. A downloaded component file is a standalone HTML snapshot of the displayed preview, not an installable React component or the original source.
 
+## Set the project up
+
+To install and run this repository from a fresh clone, follow `docs/agent-setup.md`. It holds one block the user can paste into a coding agent, with the install, environment, migration, test, build, and verification steps in order. Two rules from it matter everywhere: never print or commit the generated `ADMIN_PASSWORD` from `.env.local`, and do not add or upgrade dependencies to make a setup step pass.
+
 ## Use a skill directly
 
 When the user provides or selects a `SKILL.md`:
