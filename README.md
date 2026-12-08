@@ -15,6 +15,7 @@ The catalog is a seeded collection of illustrative previews, not a public compon
 - Receive live updates for skill-generation analysis jobs over an authenticated WebSocket.
 - Review application totals, account record counts, and recent analysis activity in the role-gated admin dashboard.
 - Publish a saved skill to an x402 marketplace with a USDC price, then buy it per request from an AI agent or a signed-in buyer account.
+- Run the whole paid-skill flow offline on a simulated chain — no testnet, faucet, or wallet — with `npm run demo`.
 - Give accounts one of three roles — `buyer`, `creator`, or `admin` — that decide who can buy, publish, and administer.
 - Export and import JSON backups. Imports merge records rather than replacing the workspace.
 - Use the app without an account; browser-only features remain available.
@@ -37,6 +38,20 @@ The Express development server starts Vite middleware and listens on `http://loc
 ```sh
 npm run dev -- --port 3000
 ```
+
+### Demo a paid skill without a testnet
+
+```sh
+npm run demo        # seeded server, printed URL, pay in the browser
+npm run demo:check  # same scenario with PASS/FAIL and an exit code
+```
+
+Both run against a simulated Ethereum chain on this machine: real secp256k1
+signatures, real balances in `data/local-chain.json`, no faucet, no wallet, no
+funds. The Marketplace grows a **Demo chain** panel with a funded wallet, a Pay
+button, a transfer log, and a reset. See [docs/local-demo.md](docs/local-demo.md)
+for the endpoints, the curl walkthrough, and what the simulation does and does not
+model.
 
 ### Let an agent do the setup
 
@@ -184,6 +199,7 @@ It reads its own `.env.local`, defaults to port `3000`, and can run beside this 
 ## Detailed documentation
 
 - [Agent-assisted setup](docs/agent-setup.md): one block to paste, the same commands by hand, and a failure table
+- [Demo without a testnet](docs/local-demo.md): the simulated chain, the demo kit, and its endpoints
 - [Architecture and data flow](docs/architecture.md)
 - [HTTP and WebSocket API reference](docs/api.md)
 - [Agent skill usage instructions](public/llm.txt), served at `/llm.txt`
@@ -222,13 +238,16 @@ The application requires a server runtime; it is not a static-only deployment. S
 │   ├── serializers.js                  Public-user and API response mapping
 │   ├── store.js                        Prisma account and workspace repository
 │   ├── validation.js                   Request validation and record limits
-│   └── x402.js                         x402 challenges, verification, and settlement
+│   ├── x402.js                         x402 challenges, verification, and settlement
+│   ├── x402-client.js                  A paying client: challenge, sign, settle
+│   └── local-chain.js                  Simulated Ethereum + USDC ledger for demos
 ├── prisma/
 │   ├── schema.prisma                   SQLite data models and relations
 │   └── migrations/                     Versioned database migrations
 ├── docs/
 │   ├── agent-setup.md                  Paste-and-go setup for a coding agent
 │   ├── api.md                          HTTP and WebSocket reference
+│   ├── local-demo.md                   The simulated chain and the demo kit
 │   └── architecture.md                 Data flow and deployment shape
 ├── public/
 │   ├── llm.txt                          Agent guidance, served at /llm.txt
@@ -251,7 +270,8 @@ The application requires a server runtime; it is not a static-only deployment. S
 │   ├── Preview.jsx                     Icons and component-preview miniatures
 │   ├── main.jsx                        React entry point and theme initialization
 │   └── styles.css                      Base UI and preview styles
-├── scripts/x402-demo.mjs               Local-mode x402 demo client
+├── scripts/demo.mjs                    One-command demo: seed, pay, verify
+├── scripts/x402-demo.mjs               x402 client for the demo chain
 ├── tests/project.test.js               Node.js tests
 ├── Dockerfile                          Production container build
 ├── package.json                        Scripts and pinned dependencies

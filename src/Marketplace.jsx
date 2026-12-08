@@ -3,6 +3,7 @@ import { apiRequest } from './backend.js';
 import { Icon } from './Preview.jsx';
 
 const CATEGORIES = ['General', 'Frontend', 'Backend', 'Testing', 'Security', 'Data', 'DevOps', 'Writing'];
+const DEMO_WALLET_KEY = 'alphacnDemoWallet';
 const EMPTY_FORM = {
   skillId: '',
   name: '',
@@ -32,8 +33,9 @@ async function readSkill(slug, token) {
 
 function paymentModeCopy(payments) {
   if (!payments) return 'Checking payment configuration…';
+  if (payments.mode === 'simulated') return `Demo mode: payments settle on a simulated chain on this machine (${payments.network}). Real signatures, real balances, no real funds.`;
   if (payments.mode === 'facilitator') return `Payments settle through the configured x402 facilitator on ${payments.network}.`;
-  if (payments.mode === 'local') return 'Test mode: payments are validated, but no funds move.';
+  if (payments.mode === 'local') return 'Test mode: payments are validated, but no funds move. Run `npm run demo` for a simulated chain with real balances.';
   return 'Payments are disabled on this server. Free listings still open normally.';
 }
 
@@ -50,6 +52,9 @@ export default function Marketplace({ session, skills, onRoleChange, onToast }) 
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(EMPTY_FORM);
   const [dialog, setDialog] = useState(null);
+  const [chain, setChain] = useState(null);
+  const [demoWallet, setDemoWallet] = useState(null);
+  const [paying, setPaying] = useState('');
   const closeRef = useRef(null);
 
   const isCreator = session?.user?.role === 'creator' || session?.user?.role === 'admin';
@@ -71,6 +76,33 @@ export default function Marketplace({ session, skills, onRoleChange, onToast }) 
   useEffect(() => {
     loadMarketplace();
   }, [loadMarketplace, revision]);
+
+  const demoMode = payments?.mode === 'simulated';
+
+  useEffect(() => {
+    if (!demoMode) {
+      setChain(null);
+      return undefined;
+    }
+    let active = true;
+    apiRequest('/api/demo/chain')
+      .then((result) => {
+        if (!active) return;
+        setChain(result);
+        let stored = '';
+        try { stored = window.localStorage.getItem(DEMO_WALLET_KEY) || ''; } catch { stored = ''; }
+        const account = stored
+          ? (result.accounts || []).find((entry) => entry.address.toLowerCase() === stored.toLowerCase())
+          : null;
+        if (account) {
+          setDemoWallet({ address: account.address, balanceMicros: account.balanceMicros, balanceUsdc: account.balanceUsdc });
+        } else if (stored) {
+          try { window.localStorage.removeItem(DEMO_WALLET_KEY); } catch { /* storage is optional */ }
+        }
+      })
+      .catch(() => { if (active) setChain(null); });
+    return () => { active = false; };
+  }, [demoMode, revision]);
 
   useEffect(() => {
     if (!token) {
@@ -163,6 +195,62 @@ export default function Marketplace({ session, skills, onRoleChange, onToast }) 
     }
   }
 
+  async function createDemoWallet() {
+    setBusy(true);
+    try {
+      const result = await apiRequest('/api/demo/chain/wallets', { method: 'POST', body: { label: 'Browser demo wallet', fundMicros: 100_000_000 } });
+      setDemoWallet(result.wallet);
+      setChain(result.chain);
+      try { window.localStorage.setItem(DEMO_WALLET_KEY, result.wallet.address); } catch { /* storage is optional */ }
+      setStatus({ message: `Demo wallet ${result.wallet.address.slice(0, 10)}… funded with ${result.wallet.balanceUsdc} USDC.`, state: 'success' });
+    } catch (error) {
+      setStatus({ message: error.message || 'Could not create a demo wallet.', state: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function payWithDemoWallet(listing) {
+    if (!demoWallet) return;
+    setPaying(listing.slug);
+    try {
+      const result = await apiRequest('/api/demo/pay', {
+        method: 'POST',
+        token,
+        body: { slug: listing.slug, address: demoWallet.address },
+      });
+      setChain(result.chain);
+      const payer = result.chain?.accounts?.find((account) => account.address.toLowerCase() === demoWallet.address.toLowerCase());
+      if (payer) setDemoWallet((current) => ({ ...current, balanceMicros: payer.balanceMicros, balanceUsdc: payer.balanceUsdc }));
+      setStatus({
+        message: `Paid ${listing.priceUsdc} USDC on the demo chain · ${result.settlement?.transaction?.slice(0, 12)}… · ${payer?.balanceUsdc ?? '—'} USDC left`,
+        state: 'success',
+      });
+      setDialog({ kind: 'content', listing, body: result.markdown });
+      refresh();
+    } catch (error) {
+      setStatus({ message: error.message || 'The demo payment did not go through.', state: 'error' });
+    } finally {
+      setPaying('');
+    }
+  }
+
+  async function resetDemoChain() {
+    setBusy(true);
+    try {
+      const result = await apiRequest('/api/demo/chain/reset', { method: 'POST' });
+      setChain(result);
+      setDemoWallet(null);
+      try { window.localStorage.removeItem(DEMO_WALLET_KEY); } catch { /* storage is optional */ }
+      setStatus({ message: 'Demo chain reset. Every balance is back to zero.', state: 'success' });
+      refresh();
+    } catch (error) {
+      setStatus({ message: error.message || 'Could not reset the demo chain.', state: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function openListing(listing) {
     setBusy(true);
     try {
@@ -194,6 +282,50 @@ export default function Marketplace({ session, skills, onRoleChange, onToast }) 
         <span className="marketplace-network">{payments ? `${payments.assetName} · ${payments.network}` : 'USDC · x402'}</span>
       </div>
       <p className="marketplace-mode" data-state={payments?.enabled ? 'ready' : 'off'}>{paymentModeCopy(payments)}</p>
+      {demoMode ? (
+        <section className="demo-chain" aria-labelledby="demo-chain-heading">
+          <div className="demo-chain-head">
+            <div>
+              <h3 id="demo-chain-heading">Demo chain</h3>
+              <p>A ledger in one file on this machine. Signatures are real, balances move, and no testnet or wallet is involved.</p>
+            </div>
+            <div className="demo-chain-actions">
+              <button className="button dark small" type="button" onClick={createDemoWallet} disabled={busy}>New demo wallet</button>
+              <button className="button small" type="button" onClick={resetDemoChain} disabled={busy}>Reset chain</button>
+            </div>
+          </div>
+          {demoWallet ? (
+            <p className="demo-wallet" role="status">
+              <span className="demo-wallet-address">{demoWallet.address}</span>
+              <strong>{demoWallet.balanceUsdc} USDC</strong>
+            </p>
+          ) : (
+            <p className="demo-wallet-empty">Create a demo wallet to pay for a listing below. It starts with 100 USDC.</p>
+          )}
+          {chain?.accounts?.length ? (
+            <ul className="demo-accounts">
+              {chain.accounts.slice(0, 4).map((account) => (
+                <li key={account.address}>
+                  <span className="demo-account-label">{account.label || 'Payee'}</span>
+                  <code>{account.address.slice(0, 8)}…{account.address.slice(-4)}</code>
+                  <strong>{account.balanceUsdc} USDC</strong>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {chain?.transfers?.length ? (
+            <ol className="demo-transfers">
+              {chain.transfers.slice(0, 3).map((transfer) => (
+                <li key={transfer.hash}>
+                  <span>{transfer.kind === 'faucet' ? 'Faucet' : 'Transfer'}</span>
+                  <strong>{transfer.amountUsdc} USDC</strong>
+                  <code>{transfer.hash.slice(0, 10)}…</code>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
+      ) : null}
       {loadError ? <p className="cloud-status" data-state="error" role="status">{loadError}</p> : null}
       {status.message ? <p className="marketplace-status" data-state={status.state} role="status" aria-live="polite">{status.message}</p> : null}
 
@@ -290,6 +422,11 @@ export default function Marketplace({ session, skills, onRoleChange, onToast }) 
                 <span>{listing.salesCount || 0} sale{listing.salesCount === 1 ? '' : 's'}</span>
               </div>
               <div className="marketplace-card-actions">
+                {!owned && demoMode ? (
+                  <button className="button dark small" type="button" onClick={() => payWithDemoWallet(listing)} disabled={busy || !demoWallet || paying === listing.slug}>
+                    {paying === listing.slug ? 'Paying…' : demoWallet ? `Pay ${listing.priceUsdc} USDC` : 'Create a wallet first'}
+                  </button>
+                ) : null}
                 <button className="button small" type="button" onClick={() => openListing(listing)} disabled={busy}>
                   {owned ? 'Open skill' : 'x402 payment details'}
                 </button>

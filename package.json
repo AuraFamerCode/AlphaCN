@@ -12,7 +12,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "test": "node --test tests/project.test.js",
-    "x402:demo": "node scripts/x402-demo.mjs"
+    "x402:demo": "node scripts/x402-demo.mjs",
+    "demo": "node scripts/demo.mjs",
+    "demo:check": "node scripts/demo.mjs --check"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

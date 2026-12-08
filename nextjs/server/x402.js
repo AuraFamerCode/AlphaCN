@@ -3,13 +3,17 @@
 // x402 (https://x402.org) payment protocol support.
 //
 // The resource server advertises a `PAYMENT-REQUIRED` challenge, verifies the
-// client's `PAYMENT-SIGNATURE` payload, and settles it either through a
-// facilitator service or, in local development, through a built-in simulator.
-// Local settlement validates the payload shape but does not verify the
-// signature and does not move funds; it exists so the protocol can be exercised
-// without a wallet, a facilitator, or a network connection.
+// client's `PAYMENT-SIGNATURE` payload, and settles it one of three ways:
+//
+//   facilitator  real verification and settlement through an x402 facilitator
+//   simulated    a local ledger on this machine (server/local-chain.js): real
+//                secp256k1 signatures, real balances, no network and no funds
+//   local        payload shape only; no signature check, nothing moves
+//
+// `simulated` is the demo mode: it needs no faucet, wallet extension, or internet.
 
 const crypto = require('node:crypto');
+const localChain = require('./local-chain.js');
 
 const X402_VERSION = 2;
 // Ethereum Sepolia is the default testnet for agent payments.
@@ -39,6 +43,7 @@ const LEGACY_NETWORKS = Object.freeze({
   sepolia: 'eip155:11155111',
   base: 'eip155:8453',
   'base-sepolia': 'eip155:84532',
+  local: localChain.NETWORK,
 });
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
@@ -56,6 +61,7 @@ function legacyNetworkName(network) {
   if (network === 'eip155:11155111') return 'sepolia';
   if (network === 'eip155:8453') return 'base';
   if (network === 'eip155:84532') return 'base-sepolia';
+  if (network === localChain.NETWORK) return 'local';
   return network;
 }
 
@@ -69,10 +75,17 @@ function readSetting(overrides, key, envKey, fallback = '') {
 }
 
 function getPaymentConfig(overrides = {}) {
-  const payTo = String(readSetting(overrides, 'payTo', 'X402_PAY_TO')).trim();
-  const network = String(readSetting(overrides, 'network', 'X402_NETWORK', DEFAULT_NETWORK)).trim();
-  const asset = String(readSetting(overrides, 'asset', 'X402_ASSET', USDC_ASSETS[network] || '')).trim();
-  const assetName = String(readSetting(overrides, 'assetName', 'X402_ASSET_NAME', USDC_NAMES[network] || 'USDC')).trim();
+  // X402_CHAIN=local switches the whole server to the simulated chain: its own
+  // network id, asset, and platform payee, so nothing points at a real network.
+  const chainSetting = String(readSetting(overrides, 'chain', 'X402_CHAIN', '')).trim().toLowerCase();
+  const simulated = chainSetting === 'local' || chainSetting === 'simulated';
+  const networkDefault = simulated ? localChain.NETWORK : DEFAULT_NETWORK;
+  const payToDefault = simulated ? localChain.addressForLabel('platform') : '';
+
+  const payTo = String(readSetting(overrides, 'payTo', 'X402_PAY_TO', payToDefault)).trim();
+  const network = String(readSetting(overrides, 'network', 'X402_NETWORK', networkDefault)).trim();
+  const asset = String(readSetting(overrides, 'asset', 'X402_ASSET', simulated ? localChain.ASSET : USDC_ASSETS[network] || '')).trim();
+  const assetName = String(readSetting(overrides, 'assetName', 'X402_ASSET_NAME', USDC_NAMES[network] || localChain.ASSET_NAME)).trim();
   const facilitatorUrl = String(readSetting(overrides, 'facilitatorUrl', 'X402_FACILITATOR_URL')).trim().replace(/\/+$/, '');
   const facilitatorToken = String(readSetting(overrides, 'facilitatorToken', 'X402_FACILITATOR_TOKEN')).trim();
 
@@ -82,10 +95,13 @@ function getPaymentConfig(overrides = {}) {
     ? Boolean(overrides.allowLocalSettlement)
     : configuredLocal === undefined ? localByDefault : configuredLocal !== '0' && configuredLocal !== 'false';
 
-  const modes = facilitatorUrl ? 'facilitator' : allowLocalSettlement ? 'local' : 'disabled';
+  const modes = simulated ? 'simulated' : facilitatorUrl ? 'facilitator' : allowLocalSettlement ? 'local' : 'disabled';
   return {
     enabled: modes !== 'disabled' && Boolean(asset),
     mode: modes,
+    simulated,
+    // An explicit chain instance, for tests. Falls back to the process chain.
+    localChain: overrides.localChain || null,
     payTo,
     network,
     asset,
@@ -106,6 +122,7 @@ function paymentStatus(config) {
     asset: config.asset,
     assetName: config.assetName,
     payToConfigured: isValidAddress(config.payTo),
+    ...(config.mode === 'simulated' ? { chainId: localChain.CHAIN_ID, chain: 'local' } : {}),
   };
 }
 
@@ -266,6 +283,32 @@ function localTransactionId({ payer, nonce, amountMicros }) {
 }
 
 async function settlePayment({ payload, requirement, config, payer }) {
+  if (config.mode === 'simulated') {
+    const chain = config.localChain || localChain.getLocalChain();
+    const settled = chain.settle({
+      authorization: payload?.payload?.authorization,
+      signature: payload?.payload?.signature,
+      memo: requirement.description || '',
+    });
+    if (!settled.success) {
+      return {
+        success: false,
+        errorReason: settled.errorReason,
+        transaction: '',
+        network: requirement.network,
+        payer: settled.payer || payer,
+        settlement: 'simulated',
+      };
+    }
+    return {
+      success: true,
+      transaction: settled.transaction,
+      network: requirement.network,
+      payer: settled.payer,
+      settlement: 'simulated',
+    };
+  }
+
   if (config.mode === 'facilitator') {
     const request = {
       x402Version: X402_VERSION,

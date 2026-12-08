@@ -2004,6 +2004,93 @@ a { color: inherit; text-decoration: none; }
 .marketplace-mode[data-state="ready"] { border-color: var(--accent); color: var(--graphite); }
 .marketplace-mode[data-state="off"] { border-color: var(--flag); }
 
+/* The demo chain panel: a small ledger readout above the marketplace grid. */
+.demo-chain {
+  margin: 0 0 18px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sheet);
+  padding: 14px 16px 16px;
+  background: var(--sheet);
+}
+
+.demo-chain-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.demo-chain-head h3 { font-size: 14px; letter-spacing: -.01em; }
+.demo-chain-head p { margin-top: 3px; max-width: 56ch; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.demo-chain-actions { display: flex; flex: none; gap: 6px; }
+
+.demo-wallet,
+.demo-wallet-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 10px;
+  font-size: 12px;
+}
+
+.demo-wallet-empty { color: var(--muted); }
+.demo-wallet strong { font-variant-numeric: tabular-nums; }
+.demo-wallet-address { font-family: var(--font-mono); font-size: 11px; color: var(--graphite); word-break: break-all; }
+
+.demo-accounts {
+  display: grid;
+  gap: 1px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.demo-accounts li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 11.5px;
+}
+
+.demo-account-label { flex: 1; color: var(--graphite); }
+.demo-accounts code { color: var(--subtle); font-family: var(--font-mono); font-size: 10.5px; }
+.demo-accounts strong { font-variant-numeric: tabular-nums; }
+
+.demo-transfers {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-transfers li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.demo-transfers li strong { color: var(--graphite); }
+.demo-transfers li code { color: var(--rule-strong); }
+
+@media (max-width: 720px) {
+  .demo-chain-head { flex-direction: column; }
+  .demo-chain-actions { width: 100%; }
+  .demo-chain-actions .button { flex: 1; }
+  .demo-wallet { flex-direction: column; align-items: flex-start; gap: 4px; }
+}
+
 .marketplace-status { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
 .marketplace-status[data-state="error"] { color: var(--flag); }
 .marketplace-status[data-state="success"] { color: var(--positive); }
@@ -2088,7 +2175,7 @@ a { color: inherit; text-decoration: none; }
 .marketplace-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; color: var(--muted); font-size: 11.5px; }
 .marketplace-meta span + span { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--rule); }
 
-.marketplace-card-actions { display: flex; justify-content: flex-end; margin-top: 13px; border-top: 1px solid var(--rule-soft); padding-top: 11px; }
+.marketplace-card-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 13px; border-top: 1px solid var(--rule-soft); padding-top: 11px; }
 
 .marketplace-library { margin-top: 24px; }
 .marketplace-library h3 { margin: 0 0 6px; color: var(--subtle); font-size: 11.5px; font-weight: 500; }

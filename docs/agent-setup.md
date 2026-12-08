@@ -26,9 +26,9 @@ if it is older.
 
 2. Create the local environment file, if it is missing:
    cp .env.example .env.local
-   Then generate a strong admin password and write it into .env.local as
-   ADMIN_PASSWORD, replacing the placeholder:
-   node -e "console.log(require('node:crypto').randomBytes(24).toString('base64url'))"
+   Then generate a strong admin password and write it into `.env.local`, replacing
+   the placeholder. This one command does both, and prints only a confirmation:
+   node -e "const fs=require('fs');const p='.env.local';const pw=require('node:crypto').randomBytes(24).toString('base64url');const s=fs.readFileSync(p,'utf8');if(!s.includes('ADMIN_PASSWORD=replace-with-a-strong-local-password')){console.error('placeholder missing');process.exit(1)}fs.writeFileSync(p,s.replace('ADMIN_PASSWORD=replace-with-a-strong-local-password','ADMIN_PASSWORD='+pw));console.log('admin password written to .env.local')"
    Leave every other value as it is. Never print the password back to me in full,
    never commit .env.local, and never paste it into a file that git tracks.
 
@@ -45,19 +45,25 @@ if it is older.
    npm test
    npm run build
 
-5. Start the development server in the background on port 5178 and leave it
-   running. On startup it loads `.env.local`, applies the pending migrations to
-   `data/alphacn.db`, seeds the admin account, and serves the API and the Vite
-   frontend from one origin:
+5. Start the development server in the background and leave it running. On startup
+   it loads `.env.local`, applies the pending migrations to `data/alphacn.db`,
+   seeds the admin account, and serves the API and the Vite frontend from one
+   origin:
    npm run dev
+   Use port 5178 unless something already listens there. Check first with
+   `curl -fsS -o /dev/null http://localhost:5178/api/health`; if that succeeds,
+   another copy is already running, so start this one with a free port instead,
+   for example `npm run dev -- --port 5180`, and use that port in step 6. Do not
+   stop a server you did not start.
 
-6. Verify it actually works:
-   curl -fsS http://localhost:5178/api/health
+6. Verify it actually works, on the port the server reported in its last log line:
+   curl -fsS http://localhost:<port>/api/health
    which must return {"ok":true,"storage":"sqlite-prisma"}, then
-   curl -fsS http://localhost:5178/api/catalog
+   curl -fsS http://localhost:<port>/api/catalog
    which must return a JSON object whose components array has 137 entries.
-   Then open http://localhost:5178/ and confirm the page loads with no console
-   errors and the catalog grid is populated.
+   Then open http://localhost:<port>/ and confirm the page loads with no console
+   errors and the catalog grid is populated. Signing in as the admin email with the
+   generated password should return a session with the admin role.
 
 7. Report back: the URL, the admin email from .env.local, that the password was
    generated rather than printed, what `npm test` and `npm run build` reported,
@@ -86,7 +92,8 @@ Rules:
 6. Check `/api/health`, `/api/catalog`, and the page itself.
 7. Tell you the URL and what passed, without revealing the password.
 
-Expect about a minute, most of it in `npm ci`.
+Expect about a minute for the root app, most of it in `npm ci`. The Next.js app
+adds roughly two more, for its install and `next build`.
 
 ## Fresh machine
 
@@ -132,7 +139,17 @@ with the password you set, unless `ADMIN_EMAIL` says otherwise.
 | `npm run db:deploy` | Applies committed Prisma migrations; needs `DATABASE_URL` in the environment |
 | `npm run db:migrate -- --name <name>` | Creates a new development migration |
 | `npm run db:studio` | Opens Prisma Studio against the SQLite file |
-| `npm run x402:demo -- <slug>` | Exercises the x402 handshake against a local-mode server |
+| `npm run x402:demo -- <slug>` | Pays for a listing with a demo wallet and prints the challenge, receipt, and refusal |
+| `npm run demo` | Starts a seeded server on the simulated chain and leaves it running |
+| `npm run demo:check` | Runs the whole paid-skill flow with PASS/FAIL and an exit code |
+
+## Check payments without a testnet
+
+Once the server is up, `npm run demo:check` exercises the x402 flow from end to
+end on a simulated chain: an agent gets a 402 challenge, signs an authorization
+with a demo wallet, settles, and the balances move. It prints PASS/FAIL and exits
+non-zero on failure, so it works as a smoke test in a script. See
+[local-demo.md](local-demo.md).
 
 ## Set up the Next.js app instead
 
@@ -145,28 +162,57 @@ cd nextjs
 npm ci
 cp .env.example .env.local
 npm run db:generate
-npm test
 npm run build
+npm test
 npm run dev
 ```
 
+**Build before you test here.** The Next.js integration tests start the production
+`server.js`, which needs a `.next` build; without one they fail with *"Could not
+find a production build in the '.next' directory"* after a 30-second timeout. This
+is the opposite of the root app, where `npm test` needs no build.
+
 An agent needs one sentence more for this path: *"Do the same setup in `nextjs/`,
-using its own package.json and `.env.example`, and serve it on port 3000."*
+using its own package.json and `.env.example`, build before testing, and serve it
+on port 3000."*
 
 ## If a step fails
 
 | Symptom | Cause and fix |
 | --- | --- |
 | `npm ci` stops on a Node version | Node is older than 22.12; upgrade before continuing |
+| `npm ci` fails with `EACCES`, `EPERM`, or `TAR_ENTRY_ERROR`, then suggests `sudo chown -R … ~/.npm` | A sandboxed agent cannot write npm's cache in your home directory. Rerun with a cache inside the project: `npm ci --cache ./.npm-cache`. Do not run `sudo chown` for this |
 | `Environment variable not found: DATABASE_URL` | You ran a Prisma CLI command on its own; let `npm run dev` apply migrations, or pass `DATABASE_URL` explicitly |
+| `EADDRINUSE` on port 5178 | Another copy is already running. Start on a free port with `npm run dev -- --port 5180` and verify that port |
 | The admin account is missing | `ADMIN_PASSWORD` is unset in `.env.local`; set it and restart |
 | Sign-in works but the admin dashboard does not appear | The seeded email differs; check `ADMIN_EMAIL`, or promote the account through `PATCH /api/admin/users/:id/role` |
 | `P1001` or a SQLite open error | `data/` is missing or not writable; `mkdir -p data` and retry |
-| Some tests fail with `listen EPERM` | The tests bind a loopback port; a restricted sandbox blocks that. Run them outside it |
+| Root tests fail with `listen EPERM` | The tests bind a loopback port, which a restricted sandbox can block. They pass 15/15 outside it; run them there rather than changing the tests |
+| Next.js tests fail with *"Could not find a production build"* | `npm run build` before `npm test` in `nextjs/`; its tests start the production server |
+| Next.js dev logs `Watchpack Error … EMFILE` | The file watcher hit the open-file limit. It is noise and the server still runs; raise `ulimit -n` if it stops serving |
 | The page loads but the catalog is empty | The server is not running, so the app fell back to the bundled catalog; check `/api/health` |
 | AI generation returns `503` | `OPENAI_API_KEY` is not set; local drafts and the starter library are unaffected |
 | A paid listing returns `503` | No facilitator is configured; leave local settlement on for development |
-| Port 5178 is in use | `npm run dev -- --port 3000`, or stop the process holding it |
+
+## What was tested
+
+This guide was run end to end against a fresh checkout of `main` (commit `1e803f2`)
+on macOS with Node 22.23.4, following the block above literally:
+
+| Step | Result |
+| --- | --- |
+| `npm ci` | Installs 113 packages in about 40 s; needs `--cache ./.npm-cache` in a sandbox |
+| `.env.example` → `.env.local` with a generated password | Works; the seeded admin signs in with it and returns the `admin` role |
+| `npm run db:generate` | Generates Prisma Client 6.19.3 |
+| `npm test` (root) | 15 of 15 pass, about 5 s |
+| `npm run build` (root) | Passes; 378 kB JS, 69 kB CSS |
+| `npm run dev` from an empty `data/` | Creates the SQLite file, applies both migrations, seeds the admin, listens |
+| `/api/health`, `/api/catalog` | `{"ok":true,"storage":"sqlite-prisma"}` and 137 components across 12 categories |
+| The page | Loads with no console errors; the grid is populated |
+| `nextjs/`: `npm ci`, `db:generate`, `build`, `test`, `dev` | 7 of 7 tests pass after the build; the dev server answers on port 3000 |
+
+Two things the run found, both fixed above: the Next.js tests need the build
+first, and port 5178 is often already taken when a copy of the app is running.
 
 ## Notes
 

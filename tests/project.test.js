@@ -857,3 +857,98 @@ test('free listings stay open and paid listings require a payee and a valid pric
   const missing = await request(baseUrl, '/api/marketplace/unknown-skill');
   assert.equal(missing.response.status, 404);
 });
+
+test('the simulated chain settles a real signature, moves balances, and refuses replays', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'alphacn-chain-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const { createLocalChain } = require('../server/local-chain.js');
+  const chain = createLocalChain({ filePath: path.join(directory, 'chain.json') });
+  const paymentConfig = getPaymentConfig({ localChain: chain, chain: 'local', allowLocalSettlement: true });
+  const { baseUrl } = await createTestApp(t, { paymentConfig });
+  assert.equal(paymentConfig.mode, 'simulated');
+  assert.equal(paymentConfig.network, 'eip155:31337');
+
+  const creator = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST', body: { email: 'chain-seller@example.com', password: 'seller-password-123' },
+  });
+  const creatorToken = creator.result.session.access_token;
+  await request(baseUrl, '/api/roles/creator', { token: creatorToken, method: 'POST' });
+  const markdown = '---\nname: chain-skill\n---\n# Chain skill\n\nStep one.';
+  await request(baseUrl, '/api/skills', {
+    token: creatorToken, method: 'PUT', body: { id: 'chain-skill', name: 'Chain skill', markdown },
+  });
+  const published = await request(baseUrl, '/api/marketplace/listings', {
+    token: creatorToken,
+    method: 'POST',
+    body: {
+      skillId: 'chain-skill',
+      name: 'Chain review',
+      summary: 'A paid skill that settles on the simulated chain.',
+      category: 'Testing',
+      creatorName: 'Chain seller',
+      priceUsdc: '0.25',
+      payoutAddress: TEST_PAYOUT_ADDRESS,
+    },
+  });
+  assert.equal(published.response.status, 201);
+  const contentPath = `/api/marketplace/${published.result.listing.slug}/content`;
+
+  const wallet = chain.createDemoWallet({ label: 'Test buyer', fund: 1_000_000 });
+  assert.equal(chain.balanceOf(wallet.address), 1_000_000);
+
+  const challenge = await fetch(`${baseUrl}${contentPath}`, { headers: { Accept: 'text/markdown' } });
+  assert.equal(challenge.status, 402);
+  const requirement = decodePaymentValue(challenge.headers.get('payment-required')).accepts[0];
+
+  const now = Math.floor(Date.now() / 1000);
+  const authorization = {
+    from: wallet.address,
+    to: requirement.payTo,
+    value: requirement.amount,
+    validAfter: String(now - 60),
+    validBefore: String(now + 300),
+    nonce: `0x${crypto.randomBytes(32).toString('hex')}`,
+  };
+  const signature = chain.sign({ address: wallet.address, authorization }).signature;
+
+  const payment = { x402Version: 2, resource: { url: `${baseUrl}${contentPath}` }, accepted: requirement, payload: { signature, authorization } };
+  const header = Buffer.from(JSON.stringify(payment), 'utf8').toString('base64');
+
+  const settled = await fetch(`${baseUrl}${contentPath}`, { headers: { Accept: 'text/markdown', 'PAYMENT-SIGNATURE': header } });
+  assert.equal(settled.status, 200);
+  assert.equal(await settled.text(), `${markdown}\n`);
+  assert.equal(settled.headers.get('x-alphacn-settlement'), 'simulated');
+  const receipt = decodePaymentValue(settled.headers.get('payment-response'));
+  assert.equal(receipt.success, true);
+  assert.match(receipt.transaction, /^0x[0-9a-f]{64}$/);
+  assert.equal(chain.balanceOf(wallet.address), 750_000);
+  assert.equal(chain.balanceOf(TEST_PAYOUT_ADDRESS), 250_000);
+
+  const replay = await fetch(`${baseUrl}${contentPath}`, { headers: { Accept: 'text/markdown', 'PAYMENT-SIGNATURE': header } });
+  assert.equal(replay.status, 402);
+  assert.match((await replay.json()).error, /nonce_used/);
+
+  const tampered = { ...payment, payload: { ...payment.payload, authorization: { ...authorization, value: '900000', nonce: `0x${crypto.randomBytes(32).toString('hex')}` } } };
+  const refused = await fetch(`${baseUrl}${contentPath}`, {
+    headers: { Accept: 'text/markdown', 'PAYMENT-SIGNATURE': Buffer.from(JSON.stringify(tampered), 'utf8').toString('base64') },
+  });
+  assert.equal(refused.status, 402);
+  assert.match((await refused.json()).error, /signature/);
+
+  const poorWallet = chain.createDemoWallet({ label: 'Empty wallet' });
+  const poorAuth = { ...authorization, from: poorWallet.address, nonce: `0x${crypto.randomBytes(32).toString('hex')}` };
+  const poorSignature = chain.sign({ address: poorWallet.address, authorization: poorAuth }).signature;
+  const poorPayment = { x402Version: 2, accepted: requirement, payload: { signature: poorSignature, authorization: poorAuth } };
+  const poorResponse = await fetch(`${baseUrl}${contentPath}`, {
+    headers: { Accept: 'text/markdown', 'PAYMENT-SIGNATURE': Buffer.from(JSON.stringify(poorPayment), 'utf8').toString('base64') },
+  });
+  assert.equal(poorResponse.status, 402);
+  assert.match((await poorResponse.json()).error, /insufficient_funds/);
+});
+
+test('the demo chain routes answer only in simulated mode', async (t) => {
+  const { baseUrl } = await createTestApp(t);
+  const chainInfo = await request(baseUrl, '/api/demo/chain');
+  assert.equal(chainInfo.response.status, 404);
+  assert.match(chainInfo.result.error, /X402_CHAIN=local/);
+});

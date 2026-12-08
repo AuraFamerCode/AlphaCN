@@ -352,6 +352,32 @@ Authenticated. Returns the caller's library, newest first:
 }
 ```
 
+## Demo chain (simulated payments)
+
+These routes exist only when the server starts with `X402_CHAIN=local`. They back
+the offline demo described in `docs/local-demo.md`: a ledger in
+`data/local-chain.json` with real secp256k1 signatures, no network, and no funds.
+Outside that mode every route below answers `404` with an error that names the
+variable.
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `GET /api/demo/chain` | — | network, chain id, asset, accounts with balances, recent transfers, transfer total |
+| `POST /api/demo/chain/wallets` | `{ label?, fundMicros? }` | `201` with `{ wallet: { address, balanceMicros, balanceUsdc }, chain }` |
+| `POST /api/demo/chain/fund` | `{ address, micros? }` | minted balance for any address; `400` on a bad address or an amount over the cap |
+| `POST /api/demo/chain/sign` | `{ address, authorization }` | `{ signature }` for a wallet the chain holds, so a client can build its own payload |
+| `POST /api/demo/chain/reset` | — | the emptied chain |
+| `POST /api/demo/pay` | `{ slug, address }` | challenge → sign → settle in one call; `{ paid, markdown, settlement, chain }` |
+
+`POST /api/demo/pay` forwards the caller's bearer token, so the purchase is
+recorded for that account when one is sent. The default faucet amount is 100.00
+USDC and the cap is 10,000.00 USDC per call. Every settlement appends a transfer
+with its hash, both addresses, the amount, and the listing memo.
+
+A settlement in this mode reports `PAYMENT-RESPONSE` with
+`X-AlphaCN-Settlement: simulated` and a `network` of `eip155:31337`. It is not a
+payment on any chain: never present it as one.
+
 ## Skill generation
 
 ### `POST /api/generate-skill`

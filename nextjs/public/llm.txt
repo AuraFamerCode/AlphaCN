@@ -18,6 +18,10 @@ When the user provides or selects a `SKILL.md`:
 
 Skill Studio includes a bundled starter library of 24 starter skills across 16 categories, loaded from the app's own files with no network request. A starter is a suggested workflow, not a verified or published package: adapt it to the project and check it before relying on it. Users can also create local starter drafts, generate a skill with the configured AI service, or save their own `SKILL.md` files to their private workspace. Creators can publish a saved skill to the paid marketplace described below.
 
+## Try the paid flow without a testnet
+
+`X402_CHAIN=local` switches settlement to a simulated chain on this machine: real secp256k1 signatures and real balances in `data/local-chain.json`, with no faucet, wallet extension, testnet, or funds. `npm run demo:check` runs the whole purchase end to end and exits non-zero on failure; `npm run demo` leaves a seeded server running for a browser demo. The endpoints are `GET /api/demo/chain`, `POST /api/demo/chain/wallets`, `POST /api/demo/chain/fund`, `POST /api/demo/chain/sign`, `POST /api/demo/chain/reset`, and `POST /api/demo/pay` (slug plus wallet address). They answer 404 unless the server runs in that mode. The challenge network is `eip155:31337`, not Sepolia, so never describe a demo settlement as a real payment. Full guide: `docs/local-demo.md`.
+
 ## Paid skills over x402
 
 Paid listings are priced in USDC and settled with [x402](https://x402.org), an HTTP 402 payment protocol for agents. Payment is per request; no account, card, or invoice is required.

@@ -17,6 +17,8 @@ const {
   settlementPayload,
 } = require('./x402.js');
 const { ROLES, requireRole } = require('./authorization.js');
+const localChain = require('./local-chain.js');
+const { payForResource } = require('./x402-client.js');
 const { mapAnalysis, mapIdea, mapListing, mapSkill, toPublicUser } = require('./serializers.js');
 const { hashPassword, verifyPassword } = require('./auth.js');
 const {
@@ -89,6 +91,127 @@ function createApp({ production = false, store: accountStore = defaultStore, pay
 
   app.get('/api/catalog', (_req, res) => {
     res.json({ components: catalogData.components });
+  });
+
+  // ---------------------------------------------------------------- demo chain
+  // A simulated Ethereum + USDC ledger on this machine, for demos and tests.
+  // Nothing here reaches a network or moves real funds. The whole section is
+  // hidden unless the server runs with X402_CHAIN=local.
+
+  const demoEnabled = () => payments.mode === 'simulated';
+
+  function demoUnavailable(res) {
+    return res.status(404).json({
+      error: 'The local demo chain is off. Restart the server with X402_CHAIN=local, or run `npm run demo`.',
+    });
+  }
+
+  app.get('/api/demo/chain', (_req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    return res.json({
+      enabled: true,
+      mode: payments.mode,
+      payments: paymentStatus(payments),
+      faucet: { defaultMicros: chain.defaultFaucetMicros, maxMicros: chain.maxFaucetMicros, defaultUsdc: localChain.formatUsdc(chain.defaultFaucetMicros) },
+      ...chain.snapshot(),
+    });
+  });
+
+  app.post('/api/demo/chain/wallets', (req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 40) : '';
+    const requested = req.body?.fundMicros === undefined ? chain.defaultFaucetMicros : Number(req.body.fundMicros);
+    if (!Number.isFinite(requested) || requested < 0 || requested > chain.maxFaucetMicros) {
+      return res.status(400).json({ error: `fundMicros must be between 0 and ${chain.maxFaucetMicros}.` });
+    }
+    const wallet = chain.createDemoWallet({ label: label || 'Demo wallet', fund: Math.trunc(requested) });
+    return res.status(201).json({
+      wallet: { address: wallet.address, balanceMicros: chain.balanceOf(wallet.address), balanceUsdc: localChain.formatUsdc(chain.balanceOf(wallet.address)) },
+      chain: chain.snapshot(),
+    });
+  });
+
+  app.post('/api/demo/chain/fund', (req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
+    const micros = req.body?.micros === undefined ? chain.defaultFaucetMicros : Number(req.body.micros);
+    const result = chain.fund(address, micros);
+    if (result.error === 'invalid_address') return res.status(400).json({ error: 'Enter a 0x-prefixed 20-byte address.' });
+    if (result.error === 'invalid_amount') return res.status(400).json({ error: 'micros must be a positive integer.' });
+    if (result.error === 'amount_too_large') return res.status(400).json({ error: `The faucet sends at most ${localChain.formatUsdc(result.maxMicros)} USDC at a time.` });
+    return res.json({ address: result.address, balanceMicros: result.balanceMicros, balanceUsdc: localChain.formatUsdc(result.balanceMicros), chain: chain.snapshot() });
+  });
+
+  // A signing oracle for demo wallets, so an external x402 client can build and
+  // sign its own payload instead of using the one-click /api/demo/pay route.
+  // Demo wallets hold no real funds and exist only in this file.
+  app.post('/api/demo/chain/sign', (req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
+    const authorization = req.body?.authorization;
+    if (!localChain.isAddress(address)) return res.status(400).json({ error: 'Send a 0x-prefixed 20-byte address.' });
+    if (!chain.hasWallet(address)) return res.status(404).json({ error: 'That address has no signing key on the demo chain.' });
+    if (!authorization || typeof authorization !== 'object') return res.status(400).json({ error: 'Send an authorization object.' });
+    if (String(authorization.from || '').toLowerCase() !== address.toLowerCase()) {
+      return res.status(400).json({ error: 'authorization.from must match the signing address.' });
+    }
+    const signed = chain.sign({ address, authorization });
+    if (signed.error) return res.status(404).json({ error: 'That address has no signing key on the demo chain.' });
+    return res.json({ signature: signed.signature, address, network: chain.network });
+  });
+
+  app.post('/api/demo/chain/reset', (req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    return res.json({ reset: true, ...chain.reset() });
+  });
+
+  // One-click purchase with a wallet the demo chain signs for. This is the same
+  // request an external x402 client makes; only the signer differs.
+  app.post('/api/demo/pay', async (req, res) => {
+    if (!demoEnabled()) return demoUnavailable(res);
+    const chain = localChain.getLocalChain();
+    const slug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
+    if (!slug) return res.status(400).json({ error: 'Choose a listing to pay for.' });
+    if (!localChain.isAddress(address)) return res.status(400).json({ error: 'Choose a demo wallet first.' });
+    if (!chain.hasWallet(address)) return res.status(400).json({ error: 'That address has no signing key on the demo chain. Create a demo wallet instead.' });
+
+    const listing = await accountStore.getListingBySlug(slug);
+    if (!listing) return res.status(404).json({ error: 'Skill listing not found.' });
+
+    const authorization = req.get('authorization') || '';
+    const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || '';
+    const result = await payForResource({
+      url: `${requestOrigin(req)}/api/marketplace/${encodeURIComponent(slug)}/content`,
+      token,
+      address,
+      sign: (value) => chain.sign({ address, authorization: value }),
+    });
+
+    if (!result.paid) {
+      return res.status(result.status === 200 ? 402 : result.status).json({
+        error: result.error || 'The payment did not go through.',
+        settlement: result.settlement || null,
+        requirement: result.requirement || null,
+        chain: chain.snapshot(),
+      });
+    }
+
+    return res.json({
+      paid: true,
+      markdown: result.markdown,
+      settlement: result.settlement,
+      mode: result.mode,
+      requirement: result.requirement,
+      authorization: result.authorization,
+      paymentHeader: result.paymentHeader,
+      chain: chain.snapshot(),
+    });
   });
 
   app.post('/api/auth/signup', rateLimitAuth, async (req, res) => {
